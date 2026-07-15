@@ -804,7 +804,7 @@ double e_rate, int64_t w_l, int64_t e_max, void *km)
 {
     int64_t q_s, q_e, nw, k, q_l;
     int64_t aux_beg, aux_end, t_s, thre, aln_l, t_pri_l, t_end;
-    char *q_string, *t_string; unsigned int error;
+    char *q_string, *t_string; unsigned int error; long long fc_hint = -1;
     z->w_list.n = 0; nw = get_num_wins(z->x_pos_s, z->x_pos_e+1, w_l);
     get_win_se_by_normalize_xs(z, (z->x_pos_s/w_l)*w_l, w_l, &q_s, &q_e);
     // q_s = z->x_pos_s; get_win_id_by_s(z, q_s, w_l, &q_e); 
@@ -814,7 +814,7 @@ double e_rate, int64_t w_l, int64_t e_max, void *km)
         if(thre > THRESHOLD_MAX_SIZE) thre = THRESHOLD_MAX_SIZE;
         ///offset of y
         t_s = (q_s - z->x_pos_s) + z->y_pos_s;
-        t_s += y_start_offset(q_s, &(z->f_cigar));
+        t_s += y_start_offset_hint(q_s, &(z->f_cigar), &fc_hint);
 
         aln_l = q_l + (thre<<1);
         // if(z->y_id == 115) {
@@ -17087,24 +17087,25 @@ uint32_t push_wlst(const ul_idx_t *uref, hpc_t *hpc_g, All_reads *rref, overlap_
     return 1;
 }
 
-uint32_t align_ul_ed_post(overlap_region *z, const ul_idx_t *uref, hpc_t *hpc_g, char* qstr, char *tstr, char *tstr_1, 
+uint32_t align_ul_ed_post(overlap_region *z, const ul_idx_t *uref, hpc_t *hpc_g, char* qstr, char *tstr, char *tstr_1,
 Correct_dumy* dumy, double e_rate, int64_t w_l, double ovlp_cut, void *km)
 {
     int64_t q_s, q_e, nw, k, q_l, t_tot_l, sec_check = (uref&&(!hpc_g))?1:0;
     int64_t aux_beg, aux_end, t_s, thre, aln_l, t_pri_l, t_end;
-    char *q_string, *t_string; unsigned int error;
+    char *q_string, *t_string; unsigned int error; long long fc_hint = -1;
     z->w_list.n = 0; z->is_match = 0; z->align_length = 0;
     nw = get_num_wins(z->x_pos_s, z->x_pos_e+1, w_l);
     get_win_se_by_normalize_xs(z, (z->x_pos_s/w_l)*w_l, w_l, &q_s, &q_e);
+    t_tot_l = hpc_g?hpc_len(*hpc_g, z->y_id):uref->ug->u.a[z->y_id].len;
     for (k = 0; k < nw; k++) {
         aux_beg = aux_end = 0; q_l = 1 + q_e - q_s;
         thre = q_l*e_rate; thre = Adjust_Threshold(thre, q_l);
         if(thre > THRESHOLD_MAX_SIZE) thre = THRESHOLD_MAX_SIZE;
         ///offset of y
         t_s = (q_s - z->x_pos_s) + z->y_pos_s;
-        t_s += y_start_offset(q_s, &(z->f_cigar));
+        t_s += y_start_offset_hint(q_s, &(z->f_cigar), &fc_hint);
 
-        aln_l = q_l + (thre<<1); t_tot_l = hpc_g?hpc_len(*hpc_g, z->y_id):uref->ug->u.a[z->y_id].len;
+        aln_l = q_l + (thre<<1);
         if(init_waln(thre, t_s, t_tot_l, aln_l, &aux_beg, &aux_end, &t_s, &t_pri_l)) {
             q_string = qstr+q_s; 
             t_string = return_str_seq(tstr, t_s, t_pri_l, z->y_pos_strand, hpc_g, uref, z->y_id, aux_beg, aux_end);
@@ -17526,19 +17527,20 @@ uint32_t align_ul_ed_post_extz(overlap_region *z, const ul_idx_t *uref, hpc_t *h
 {
     int64_t q_s, q_e, nw, k, q_l, t_l, t_tot_l, sec_check = (uref&&(!hpc_g))?1:0;
     int64_t aux_beg, aux_end, t_s, thre, aln_l, t_pri_l;
-    char *q_string, *t_string; 
+    char *q_string, *t_string; long long fc_hint = -1;
     z->w_list.n = 0; z->is_match = 0; z->align_length = 0;
     nw = get_num_wins(z->x_pos_s, z->x_pos_e+1, w_l);
     get_win_se_by_normalize_xs(z, (z->x_pos_s/w_l)*w_l, w_l, &q_s, &q_e);
+    t_tot_l = hpc_g?hpc_len(*hpc_g, z->y_id):uref->ug->u.a[z->y_id].len;
     for (k = 0; k < nw; k++) {
         aux_beg = aux_end = 0; q_l = 1 + q_e - q_s;
         thre = q_l*e_rate; thre = Adjust_Threshold(thre, q_l);
         if(thre > THRESHOLD_MAX_SIZE) thre = THRESHOLD_MAX_SIZE;
         ///offset of y
         t_s = (q_s - z->x_pos_s) + z->y_pos_s;
-        t_s += y_start_offset(q_s, &(z->f_cigar));
+        t_s += y_start_offset_hint(q_s, &(z->f_cigar), &fc_hint);
 
-        aln_l = q_l + (thre<<1); t_tot_l = hpc_g?hpc_len(*hpc_g, z->y_id):uref->ug->u.a[z->y_id].len;
+        aln_l = q_l + (thre<<1);
         if(init_waln(thre, t_s, t_tot_l, aln_l, &aux_beg, &aux_end, &t_s, &t_pri_l)) {
             q_string = qstr+q_s; 
             t_string = return_str_seq_exz(tstr, t_s, t_pri_l, z->y_pos_strand, hpc_g, uref, z->y_id);
@@ -17576,10 +17578,11 @@ uint32_t align_ul_ed_post_extz(overlap_region *z, const ul_idx_t *uref, hpc_t *h
 uint32_t align_hc_ed_post_extz(overlap_region *z, All_reads *rref, char* qstr, char *tstr, bit_extz_t *exz, double e_rate, int64_t w_l, double ovlp_cut, int64_t force_aln, uint64_t *tot_b)
 {
     int64_t q_s, q_e, nw, k, q_l, t_l, t_tot_l, aux_beg, aux_end, t_s, thre, aln_l, t_pri_l; ///uint64_t tot_b0 = 0;
-    char *q_string, *t_string; 
+    char *q_string, *t_string; long long fc_hint = -1;
     z->w_list.n = 0; z->is_match = 0; z->align_length = 0;
     nw = get_num_wins(z->x_pos_s, z->x_pos_e+1, w_l);
     get_win_se_by_normalize_xs(z, (z->x_pos_s/w_l)*w_l, w_l, &q_s, &q_e);
+    t_tot_l = Get_READ_LENGTH((*rref), z->y_id);
     // if(z->x_id == 19350 && z->y_id == 19324) {
     //     fprintf(stderr, "-z-[M::%s] tid::%u(%c)\tq::[%u,%u)\tt::[%u,%u)\n", __func__, z->y_id, "+-"[z->y_pos_strand], z->x_pos_s, z->x_pos_e+1, z->y_pos_s, z->y_pos_e+1);
     // }
@@ -17596,12 +17599,12 @@ uint32_t align_hc_ed_post_extz(overlap_region *z, All_reads *rref, char* qstr, c
         // if(z->y_id == 234) {
         //     fprintf(stderr, "-1-[M::%s] tid::%u\tk::%ld\tnw::%ld\tq_s::%ld\n", __func__, z->y_id, k, nw, q_s);
         // }
-        t_s += y_start_offset(q_s, &(z->f_cigar));
+        t_s += y_start_offset_hint(q_s, &(z->f_cigar), &fc_hint);
         // if(z->y_id == 234) {
         //     fprintf(stderr, "-2-[M::%s] tid::%u\tk::%ld\tnw::%ld\tq_s::%ld\n", __func__, z->y_id, k, nw, q_s);
         // }
 
-        aln_l = q_l + (thre<<1); t_tot_l = Get_READ_LENGTH((*rref), z->y_id); 
+        aln_l = q_l + (thre<<1);
         if(init_waln(thre, t_s, t_tot_l, aln_l, &aux_beg, &aux_end, &t_s, &t_pri_l)) {
             q_string = qstr+q_s; 
             recover_UC_Read_sub_region(tstr, t_s, t_pri_l, z->y_pos_strand, rref, z->y_id); t_string = tstr;
@@ -17667,20 +17670,21 @@ uint32_t align_hc_ed_post_extz(overlap_region *z, All_reads *rref, char* qstr, c
 uint32_t align_gc_ed_post_extz(overlap_region *z, ul_idx_t *uref, char* qstr, char *tstr, bit_extz_t *exz, double e_rate, int64_t w_l, double ovlp_cut, int64_t force_aln, uint64_t *tot_b)
 {
     int64_t q_s, q_e, nw, k, q_l, t_l, t_tot_l, aux_beg, aux_end, t_s, thre, aln_l, t_pri_l; ///uint64_t tot_b0 = 0;
-    char *q_string, *t_string; 
+    char *q_string, *t_string; long long fc_hint = -1;
     z->w_list.n = 0; z->is_match = 0; z->align_length = 0;
     nw = get_num_wins(z->x_pos_s, z->x_pos_e+1, w_l);
     get_win_se_by_normalize_xs(z, (z->x_pos_s/w_l)*w_l, w_l, &q_s, &q_e);
-    
+    t_tot_l = uref->ug->u.a[z->y_id].len;
+
     for (k = 0; k < nw; k++) {
         aux_beg = aux_end = 0; q_l = 1 + q_e - q_s;
         thre = q_l*e_rate; thre = Adjust_Threshold(thre, q_l);
         if(thre > THRESHOLD_MAX_SIZE) thre = THRESHOLD_MAX_SIZE;
         ///offset of y
         t_s = (q_s - z->x_pos_s) + z->y_pos_s;
-        t_s += y_start_offset(q_s, &(z->f_cigar));
+        t_s += y_start_offset_hint(q_s, &(z->f_cigar), &fc_hint);
 
-        aln_l = q_l + (thre<<1); t_tot_l = uref->ug->u.a[z->y_id].len;; 
+        aln_l = q_l + (thre<<1);
         if(init_waln(thre, t_s, t_tot_l, aln_l, &aux_beg, &aux_end, &t_s, &t_pri_l)) {
             q_string = qstr+q_s; 
 
@@ -17709,11 +17713,12 @@ uint32_t align_gc_ed_post_extz(overlap_region *z, ul_idx_t *uref, char* qstr, ch
 
 uint32_t align_hc_ed_post_extz_cut(overlap_region *z, overlap_region *zr, /**overlap_region *zuf,**/ All_reads *rref, char* qstr, char *tstr, bit_extz_t *exz, double e_rate, int64_t w_l, double ovlp_cut, int64_t force_aln, uint32_t *e_win, double nhit_cut, uint64_t *tot_b)
 {
-    int64_t q_s, q_e, nw, k, kr = 0, nr = 0, /**nuf = 0, fqs = -1, fqe = -1,**/ q_l, t_l, t_tot_l, aux_beg, aux_end, t_s, thre, aln_l, t_pri_l, zol = z->x_pos_e+1-z->x_pos_s, zal, rual = 0; 
-    char *q_string, *t_string; window_list *p = NULL; if(e_win) *e_win = z->x_pos_e + 1;
+    int64_t q_s, q_e, nw, k, kr = 0, nr = 0, /**nuf = 0, fqs = -1, fqe = -1,**/ q_l, t_l, t_tot_l, aux_beg, aux_end, t_s, thre, aln_l, t_pri_l, zol = z->x_pos_e+1-z->x_pos_s, zal, rual = 0;
+    char *q_string, *t_string; window_list *p = NULL; long long fc_hint = -1; if(e_win) *e_win = z->x_pos_e + 1;
     z->w_list.n = 0; z->is_match = 0; z->align_length = 0;
     nw = get_num_wins(z->x_pos_s, z->x_pos_e+1, w_l);
     get_win_se_by_normalize_xs(z, (z->x_pos_s/w_l)*w_l, w_l, &q_s, &q_e);
+    t_tot_l = Get_READ_LENGTH((*rref), z->y_id);
     if(zr) {
         nr = zr->w_list.n; kr = 0;
         rual = ((zr->overlapLen > zr->align_length)?(zr->overlapLen-zr->align_length):(0));
@@ -17745,7 +17750,7 @@ uint32_t align_hc_ed_post_extz_cut(overlap_region *z, overlap_region *zr, /**ove
         aux_beg = aux_end = 0; q_l = 1 + q_e - q_s;
         thre = q_l*e_rate; thre = Adjust_Threshold(thre, q_l);
         if(thre > THRESHOLD_MAX_SIZE) thre = THRESHOLD_MAX_SIZE;
-        aln_l = q_l + (thre<<1); t_tot_l = Get_READ_LENGTH((*rref), z->y_id); 
+        aln_l = q_l + (thre<<1);
 
         p = NULL;
         if(zr) {
@@ -17782,7 +17787,7 @@ uint32_t align_hc_ed_post_extz_cut(overlap_region *z, overlap_region *zr, /**ove
         } else {
             ///offset of y
             t_s = (q_s - z->x_pos_s) + z->y_pos_s;
-            t_s += y_start_offset(q_s, &(z->f_cigar));
+            t_s += y_start_offset_hint(q_s, &(z->f_cigar), &fc_hint);
 
             if(init_waln(thre, t_s, t_tot_l, aln_l, &aux_beg, &aux_end, &t_s, &t_pri_l)) {
                 q_string = qstr+q_s; 
@@ -17860,7 +17865,7 @@ uint32_t align_hc_ed_post_extz_cut(overlap_region *z, overlap_region *zr, /**ove
 uint32_t align_hc_ed_post_extz_cut_check(overlap_region *z, Fake_Cigar* zf, overlap_region *msk, All_reads *rref, char* qstr, char *tstr, bit_extz_t *exz, double e_rate, int64_t w_l, double ovlp_cut, uint64_t *tot_b)
 {
     int64_t q_s, q_e, r_s, r_e, z_s, z_e, os, oe, nwr, kr, q_l, t_l, t_tot_l, aux_beg, aux_end, t_s, thre, aln_l, t_pri_l, zol = z->x_pos_e+1-z->x_pos_s, zcut, zual;
-    char *q_string, *t_string; window_list *p = NULL; 
+    char *q_string, *t_string; window_list *p = NULL; long long fc_hint = -1;
     z->w_list.n = 0; z->is_match = 0; z->align_length = z->overlapLen = 0;
     if(msk->w_list.n == 0) return 1;///ok, worth for in-depth cal
     nwr = msk->w_list.n;
@@ -17889,6 +17894,7 @@ uint32_t align_hc_ed_post_extz_cut_check(overlap_region *z, Fake_Cigar* zf, over
     if(q_s < z_s) q_s = z_s;
     get_win_id_by_s(z, q_s, w_l, &q_e); q_e++;
     zcut = zol * ovlp_cut; zcut = zol - zcut; zual = 0;
+    t_tot_l = Get_READ_LENGTH((*rref), z->y_id);
 
     while ((q_s < z_e) && (kr < nwr)) {
         for (; kr < nwr; kr++) {
@@ -17906,8 +17912,8 @@ uint32_t align_hc_ed_post_extz_cut_check(overlap_region *z, Fake_Cigar* zf, over
                 if(thre > THRESHOLD_MAX_SIZE) thre = THRESHOLD_MAX_SIZE;
                 ///offset of y
                 t_s = (q_s - z->x_pos_s) + z->y_pos_s;
-                t_s += y_start_offset(q_s, zf);
-                aln_l = q_l + (thre<<1); t_tot_l = Get_READ_LENGTH((*rref), z->y_id); 
+                t_s += y_start_offset_hint(q_s, zf, &fc_hint);
+                aln_l = q_l + (thre<<1);
 
                 exz->err = INT32_MAX; exz->thre = -1;
                 if(init_waln(thre, t_s, t_tot_l, aln_l, &aux_beg, &aux_end, &t_s, &t_pri_l)) {
@@ -17961,7 +17967,7 @@ uint32_t align_hc_ed_post_extz_cut_check(overlap_region *z, Fake_Cigar* zf, over
 uint32_t align_hc_ed_post_non_retrieve_extz(overlap_region *z, char* qstr, int64_t ql, char *tstr, int64_t tl, bit_extz_t *exz, double e_rate, int64_t w_l, double ovlp_cut, int64_t force_aln, void *km)
 {
     int64_t q_s, q_e, nw, k, q_l, t_l, aux_beg, aux_end, t_s, thre, aln_l, t_pri_l;
-    char *q_string, *t_string; 
+    char *q_string, *t_string; long long fc_hint = -1;
     z->w_list.n = 0; z->is_match = 0; z->align_length = 0;
     nw = get_num_wins(z->x_pos_s, z->x_pos_e+1, w_l);
     get_win_se_by_normalize_xs(z, (z->x_pos_s/w_l)*w_l, w_l, &q_s, &q_e);
@@ -17971,7 +17977,7 @@ uint32_t align_hc_ed_post_non_retrieve_extz(overlap_region *z, char* qstr, int64
         if(thre > THRESHOLD_MAX_SIZE) thre = THRESHOLD_MAX_SIZE;
         ///offset of y
         t_s = (q_s - z->x_pos_s) + z->y_pos_s;
-        t_s += y_start_offset(q_s, &(z->f_cigar));
+        t_s += y_start_offset_hint(q_s, &(z->f_cigar), &fc_hint);
 
         aln_l = q_l + (thre<<1); 
         if(init_waln(thre, t_s, tl, aln_l, &aux_beg, &aux_end, &t_s, &t_pri_l)) {
@@ -18788,19 +18794,20 @@ void align_ul_ed(overlap_region *z, const ul_idx_t *uref, hpc_t *hpc_g, char* qs
 {
     int64_t q_s, q_e, nw, k, q_l, t_tot_l;
     int64_t aux_beg, aux_end, t_s, thre, aln_l, t_pri_l, t_end;
-    char *q_string, *t_string; unsigned int error;
+    char *q_string, *t_string; unsigned int error; long long fc_hint = -1;
     z->w_list.n = 0; z->is_match = 0;
     nw = get_num_wins(z->x_pos_s, z->x_pos_e+1, w_l);
     get_win_se_by_normalize_xs(z, (z->x_pos_s/w_l)*w_l, w_l, &q_s, &q_e);
+    t_tot_l = hpc_g?hpc_len(*hpc_g, z->y_id):uref->ug->u.a[z->y_id].len;
     for (k = 0; k < nw; k++) {
         aux_beg = aux_end = 0; q_l = 1 + q_e - q_s;
         thre = q_l*e_rate; thre = Adjust_Threshold(thre, q_l);
         if(thre > THRESHOLD_MAX_SIZE) thre = THRESHOLD_MAX_SIZE;
         ///offset of y
         t_s = (q_s - z->x_pos_s) + z->y_pos_s;
-        t_s += y_start_offset(q_s, &(z->f_cigar));
+        t_s += y_start_offset_hint(q_s, &(z->f_cigar), &fc_hint);
 
-        aln_l = q_l + (thre<<1); t_tot_l = hpc_g?hpc_len(*hpc_g, z->y_id):uref->ug->u.a[z->y_id].len;
+        aln_l = q_l + (thre<<1);
         if(init_waln(thre, t_s, t_tot_l, aln_l, &aux_beg, &aux_end, &t_s, &t_pri_l)) {
             q_string = qstr+q_s; 
             t_string = return_str_seq(tstr, t_s, t_pri_l, z->y_pos_strand, hpc_g, uref, z->y_id, aux_beg, aux_end);
@@ -19476,6 +19483,19 @@ int64_t cal_exz_infi(overlap_region *z, const ul_idx_t *uref, hpc_t *hpc_g, All_
             recover_UC_Read_sub_region(tu->seq, ts, tl, rev, rref, id); t_string = tu->seq;
         } else {
             t_string = return_str_seq_exz(tu->seq, ts, tl, rev, hpc_g, uref, id);
+        }
+        if((ql == tl) && ((mode != 3) || (aux_beg == 0))) {
+            if(ed_exact_span_equal(q_string, t_string, ql)) {
+                set_exact_ed_global(exz, tl, ql, thre, 1);
+                exz->ps += ts; exz->pe += ts;
+                exz->ts += qs; exz->te += qs;
+                return 1;
+            }
+            if((mode == 0) && set_one_sub_ed_if_equal_len(exz, t_string, tl, q_string, ql, thre, 1)) {
+                exz->ps += ts; exz->pe += ts;
+                exz->ts += qs; exz->te += qs;
+                return 1;
+            }
         }
         // fprintf(stderr, ", nword::%d", nword);
         // if(ql < 0) fprintf(stderr, "qs::%ld, qe::%ld\n", qs, qe);
@@ -20348,18 +20368,43 @@ int64_t cal_estimate_err(overlap_region *z, int64_t wl, int64_t qs, int64_t qe, 
     return tot;
 }
 
-int64_t cal_estimate_err_hc(overlap_region *z, int64_t wl, int64_t qs, int64_t qe, int64_t ts, int64_t te, double e_rate, int64_t *exact)
+inline int64_t get_estimate_err_hc_start(overlap_region *z, int64_t wl, int64_t qs, int64_t wn, int64_t *w_hint)
 {
-    int64_t k, ws, we, wid, os, oe, ovlp, tot, cov_l, est = (qe-qs)*e_rate, wn = z->w_list.n, exa = 1, ots, ote, q[2], t[2]; 
+    int64_t k, ws, wid;
+    if(!wn) return 0;
+    if(w_hint && (*w_hint) >= 0 && (*w_hint) < wn) {
+        k = (*w_hint);
+    } else {
+        if(wl > 0) {
+            ws = qs/wl; ws *= wl;
+            wid = get_win_id_by_s(z, ws, wl, NULL);
+        } else {
+            wid = 0;
+        }
+        if(wid>=wn) wid = wn-1;
+        k = wid;
+    }
+    for (;k < wn && qs > z->w_list.a[k].x_end; k++){;}
+    if(k == wn) {
+        if(w_hint) (*w_hint) = wn - 1;
+        return wn;
+    }
+    ///qs <= z->w_list.a[k].x_end
+    for (;k>=0 && qs < z->w_list.a[k].x_start; k--){;}
+    if(k < 0) k = 0;
+    if(w_hint) (*w_hint) = k;
+    return k;
+}
+
+int64_t cal_estimate_err_hc_hint(overlap_region *z, int64_t wl, int64_t qs, int64_t qe, int64_t ts, int64_t te, double e_rate, int64_t *exact, int64_t *w_hint)
+{
+    int64_t k, ws, we, os, oe, ovlp, tot, cov_l, est = (qe-qs)*e_rate, wn = z->w_list.n, exa = 1, ots, ote, q[2], t[2];
     if(exact) (*exact) = 0;
     if(!wn) return est;
     if(qs < z->x_pos_s) qs = z->x_pos_s;
     if(qe > z->x_pos_e+1) qe = z->x_pos_e+1;
-    ws = qs/wl; ws *= wl; wid = get_win_id_by_s(z, ws, wl, NULL);
-    if(wid>=wn) wid = wn-1;
-    for (k = wid;k < wn && qs > z->w_list.a[k].x_end; k++){;} if(k == wn) {return est;}
-    ///qs <= z->w_list.a[k].x_end
-    for (;k>=0 && qs < z->w_list.a[k].x_start; k--){;} if(k < 0) {k = 0;}
+    k = get_estimate_err_hc_start(z, wl, qs, wn, w_hint);
+    if(k == wn) return est;
     ///qs >= z->w_list.a[k].x_start
 
     for (tot = cov_l = 0, ots = ote = -1; k < wn && z->w_list.a[k].x_start < qe; k++) {
@@ -20400,6 +20445,11 @@ int64_t cal_estimate_err_hc(overlap_region *z, int64_t wl, int64_t qs, int64_t q
         if(((qe-qs) == (ote - ots)) && (ots == ts) && (ote == te)) (*exact) = 1;
     }
     return tot;
+}
+
+int64_t cal_estimate_err_hc(overlap_region *z, int64_t wl, int64_t qs, int64_t qe, int64_t ts, int64_t te, double e_rate, int64_t *exact)
+{
+    return cal_estimate_err_hc_hint(z, wl, qs, qe, ts, te, e_rate, exact, NULL);
 }
 
 int64_t cal_estimate_err_scc(asg16_v *scc, int64_t qs, int64_t qe, int64_t ts, int64_t te, int64_t *qk0, int64_t *tk0, int64_t *ck0)
@@ -20684,6 +20734,15 @@ All_reads *rref, int64_t id)
 void cal_exz_global(char *pstr, int32_t pn, char *tstr, int32_t tn, int32_t thre, bit_extz_t *ez)
 {
     int32_t bd, nword;
+    if(pn == tn) {
+        if(ed_exact_span_equal(pstr, tstr, pn)) {
+            set_exact_ed_global(ez, pn, tn, thre, 1);
+            return;
+        }
+        if(set_one_sub_ed_if_equal_len(ez, pstr, pn, tstr, tn, thre, 1)) return;
+    } else {
+        if(set_one_indel_ed_if_len_delta1(ez, pstr, pn, tstr, tn, thre, 1)) return;
+    }
     bd = (((thre)<<1)+1); nword = ((bd>>bitw)+(!!(bd&bitz)));
 
     if(nword <= 1) {
@@ -20698,6 +20757,15 @@ void cal_exz_global(char *pstr, int32_t pn, char *tstr, int32_t tn, int32_t thre
 void cal_exz_global_simi(char *pstr, int32_t pn, char *tstr, int32_t tn, int32_t thre, bit_extz_t *ez)
 {
     int32_t bd, nword;
+    if(pn == tn) {
+        if(ed_exact_span_equal(pstr, tstr, pn)) {
+            set_exact_ed_global(ez, pn, tn, thre, 0);
+            return;
+        }
+        if(set_one_sub_ed_if_equal_len(ez, pstr, pn, tstr, tn, thre, 0)) return;
+    } else {
+        if(set_one_indel_ed_if_len_delta1(ez, pstr, pn, tstr, tn, thre, 0)) return;
+    }
     bd = (((thre)<<1)+1); nword = ((bd>>bitw)+(!!(bd&bitz)));
 
     if(nword <= 1) {
@@ -20793,9 +20861,87 @@ void cal_exz_semi_simi(char *pstr, int32_t pn, char *tstr, int32_t tn, int32_t t
     }
 }
 
+inline int64_t exact_flank_trace_words(int64_t len)
+{
+    if(len <= 0) return 0;
+    return (len + ((int64_t)0x3fff) - 1) / ((int64_t)0x3fff);
+}
+
+inline int64_t exact_prefix_len64(const char *a, const char *b, int64_t n)
+{
+    int64_t i = 0;
+    while (i + 8 <= n) {
+        if(ed_exact_load64(a + i) != ed_exact_load64(b + i)) break;
+        i += 8;
+    }
+    while (i < n && a[i] == b[i]) ++i;
+    return i;
+}
+
+inline int64_t exact_suffix_start64(const char *a, const char *b, int64_t n, int64_t min_i)
+{
+    int64_t e = n;
+    while (e - min_i >= 8) {
+        if(ed_exact_load64(a + e - 8) != ed_exact_load64(b + e - 8)) break;
+        e -= 8;
+    }
+    while (e > min_i && a[e - 1] == b[e - 1]) --e;
+    return e;
+}
+
+inline int32_t find_exact_global_flanks(const char *pstr, const char *tstr, int32_t len, int32_t *pre, int32_t *suf)
+{
+    const int32_t min_len = 96, min_saved = 64;
+    int64_t p, e, s;
+    (*pre) = (*suf) = 0;
+    if(len < min_len) return 0;
+    if(pstr[0] != tstr[0] && pstr[len - 1] != tstr[len - 1]) return 0;
+
+    p = (pstr[0] == tstr[0]) ? exact_prefix_len64(pstr, tstr, len) : 0;
+    if(p >= len) return 0;
+    e = (pstr[len - 1] == tstr[len - 1]) ? exact_suffix_start64(pstr, tstr, len, p) : len;
+    s = len - e;
+
+    if(p + s < min_saved) return 0;
+    if(e <= p) return 0;
+    (*pre) = (int32_t)p;
+    (*suf) = (int32_t)s;
+    return 1;
+}
+
+inline void restore_exact_global_flanks(bit_extz_t *ez, int32_t full_len, int32_t pre, int32_t suf)
+{
+    size_t mid_n = ez->cigar.n, pre_n = exact_flank_trace_words(pre);
+    size_t need = mid_n + pre_n + exact_flank_trace_words(suf);
+    if(need > ez->cigar.m) kv_resize(uint16_t, ez->cigar, need);
+    if(pre_n > 0 && mid_n > 0) memmove(ez->cigar.a + pre_n, ez->cigar.a, mid_n * sizeof(*(ez->cigar.a)));
+    ez->cigar.n = 0;
+    if(pre > 0) push_trace_prealloc(&(ez->cigar), 0, pre);
+    if(mid_n > 0) {
+        const uint16_t *mid = ez->cigar.a + pre_n;
+        append_trace_words_copy_merge_prealloc(&(ez->cigar), mid, mid_n);
+    }
+    if(suf > 0) push_trace_merge_prealloc(&(ez->cigar), 0, suf);
+    ez->pl = ez->tl = full_len;
+    ez->ps = ez->ts = 0;
+    ez->pe = ez->te = full_len - 1;
+}
+
+void cal_exz_global_trace_trim(char *pstr, int32_t pn, char *tstr, int32_t tn, int32_t thre, bit_extz_t *ez)
+{
+    int32_t pre = 0, suf = 0, mid;
+    if(pn == tn && find_exact_global_flanks(pstr, tstr, pn, &pre, &suf)) {
+        mid = pn - pre - suf;
+        cal_exz_global(pstr + pre, mid, tstr + pre, mid, thre, ez);
+        if(is_align(*ez)) restore_exact_global_flanks(ez, pn, pre, suf);
+    } else {
+        cal_exz_global(pstr, pn, tstr, tn, thre, ez);
+    }
+}
+
 void ref_cigar_check(char* qstr, UC_Read *tu, const ul_idx_t *uref, hpc_t *hpc_g, All_reads *rref, int64_t id, int64_t rev, bit_extz_t *ez)
 {
-    int64_t pts = -1, pte = -1, tl = ez->pe-ez->ps+1, ql = ez->te-ez->ts+1, bps, bts, k; 
+    int64_t pts = -1, pte = -1, tl = ez->pe-ez->ps+1, ql = ez->te-ez->ts+1, bps, bts, k;
     char *q, *t; bps = ez->ps; bts = ez->ts;
 
     q = qstr + ez->ts; 
@@ -20817,8 +20963,28 @@ void ref_cigar_check(char* qstr, UC_Read *tu, const ul_idx_t *uref, hpc_t *hpc_g
     ez->ps = bps; ez->ts = bts;
 }
 
-int64_t cal_exz_infi_adv(overlap_region *z, const ul_idx_t *uref, hpc_t *hpc_g, All_reads *rref, 
-bit_extz_t *exz, char* qstr, UC_Read *tu, int64_t qs, int64_t qe, int64_t ts, int64_t te, 
+inline void set_exact_exz_aligned(bit_extz_t *exz, int64_t ql, int64_t tl, int64_t qs, int64_t ts, int64_t gen_trace)
+{
+    clear_align(*exz); exz->thre = 0; exz->cigar.n = 0;
+    exz->err = 0;
+    if(gen_trace) {
+        uint32_t need = ed_trace_word_count((uint32_t)ql);
+        if(exz->cigar.m < need) kv_resize(uint16_t, exz->cigar, need);
+        push_trace_prealloc(&(exz->cigar), 0, ql);
+    }
+    exz->pl = tl; exz->ps = 0; exz->pe = tl-1;
+    exz->tl = ql; exz->ts = 0; exz->te = ql-1;
+    exz->ps += ts; exz->pe += ts;
+    exz->ts += qs; exz->te += qs;
+}
+
+inline void set_exact_exz_aligned_from_span(bit_extz_t *exz, int64_t ql, int64_t tl, int64_t qs, int64_t ts)
+{
+    set_exact_exz_aligned(exz, ql, tl, qs, ts, 1);
+}
+
+int64_t cal_exz_infi_adv(overlap_region *z, const ul_idx_t *uref, hpc_t *hpc_g, All_reads *rref,
+bit_extz_t *exz, char* qstr, UC_Read *tu, int64_t qs, int64_t qe, int64_t ts, int64_t te,
 int64_t *pts, int64_t *pte, int64_t thre, int64_t *pthre, int64_t q_tot_l, int64_t mode)
 {
     clear_align(*exz);
@@ -20842,12 +21008,17 @@ int64_t *pts, int64_t *pte, int64_t thre, int64_t *pthre, int64_t q_tot_l, int64
         if(thre <= (*pthre)) return 0;
         (*pthre) = thre;
         
-        q_string = qstr + qs; 
+        q_string = qstr + qs;
         t_string = retrieve_str_seq_exz(tu, ts, tl, (*pts), (*pte)-(*pts), rev, uref, hpc_g, rref, id);
         (*pts) = ts; (*pte) = te;
 
+        if((ql == tl) && ((mode != 3) || (aux_beg == 0)) && ed_exact_span_equal(q_string, t_string, ql)) {
+            set_exact_exz_aligned(exz, ql, tl, qs, ts, 1);
+            return 1;
+        }
+
         if(mode == 0) { //global
-            cal_exz_global(t_string, tl, q_string, ql, thre, exz);
+            cal_exz_global_trace_trim(t_string, tl, q_string, ql, thre, exz);
         } else if(mode == 1) {///forward extension
             cal_exz_extension_0(t_string, tl, q_string, ql, thre, exz);
         } else if(mode == 2) {///backward extension
@@ -20893,11 +21064,16 @@ int64_t cal_exz_infi_non_retrieve_adv(overlap_region *z, bit_extz_t *exz, char* 
         if(thre > dd) thre = dd; 
         if(thre <= (*pthre)) return 0;
         (*pthre) = thre;
-        
+
         q_string = qstr + qs; t_string = tstr + ts;
 
+        if((ql == tl) && ((mode != 3) || (aux_beg == 0)) && ed_exact_span_equal(q_string, t_string, ql)) {
+            set_exact_exz_aligned(exz, ql, tl, qs, ts, 1);
+            return 1;
+        }
+
         if(mode == 0) { //global
-            cal_exz_global(t_string, tl, q_string, ql, thre, exz);
+            cal_exz_global_trace_trim(t_string, tl, q_string, ql, thre, exz);
         } else if(mode == 1) {///forward extension
             cal_exz_extension_0(t_string, tl, q_string, ql, thre, exz);
         } else if(mode == 2) {///backward extension
@@ -20954,18 +21130,14 @@ int64_t *pts, int64_t *pte, int64_t q_tot_l, int64_t mode)
     t_string = retrieve_str_seq_exz(tu, ts, tl, (*pts), (*pte)-(*pts), rev, uref, hpc_g, rref, id);
     (*pts) = ts; (*pte) = te;
 
-    if(memcmp(q_string, t_string, ql)) return 0;
-    exz->err = 0; push_trace(&(exz->cigar), 0, ql);
-    exz->pl = tl; exz->ps = 0; exz->pe = tl-1;
-    exz->tl = ql; exz->ts = 0; exz->te = ql-1;
+    if(!ed_exact_span_equal(q_string, t_string, ql)) return 0;
+    set_exact_exz_aligned_from_span(exz, ql, tl, qs, ts);
     // cigar_check(t_string, q_string, exz);
     // if(!cigar_check(t_string, q_string, exz)) {
     //     fprintf(stderr, "[M::%s::] cigar_n::%d\n", __func__, (int32_t)exz->cigar.n);
     //     fprintf(stderr, "[M::%s::] pstr::%.*s\n", __func__, (int32_t)tl, t_string);
     //     fprintf(stderr, "[M::%s::] tstr::%.*s\n", __func__, (int32_t)ql, q_string);
     // }
-    exz->ps += ts; exz->pe += ts;
-    exz->ts += qs; exz->te += qs;
     return 1;
 }
 
@@ -20995,18 +21167,14 @@ int64_t q_tot_l, int64_t t_tot_l, int64_t mode)
 
     q_string = qstr + qs; t_string = tstr + ts;
 
-    if(memcmp(q_string, t_string, ql)) return 0;
-    exz->err = 0; push_trace(&(exz->cigar), 0, ql);
-    exz->pl = tl; exz->ps = 0; exz->pe = tl-1;
-    exz->tl = ql; exz->ts = 0; exz->te = ql-1;
+    if(!ed_exact_span_equal(q_string, t_string, ql)) return 0;
+    set_exact_exz_aligned_from_span(exz, ql, tl, qs, ts);
     // cigar_check(t_string, q_string, exz);
     // if(!cigar_check(t_string, q_string, exz)) {
     //     fprintf(stderr, "[M::%s::] cigar_n::%d\n", __func__, (int32_t)exz->cigar.n);
     //     fprintf(stderr, "[M::%s::] pstr::%.*s\n", __func__, (int32_t)tl, t_string);
     //     fprintf(stderr, "[M::%s::] tstr::%.*s\n", __func__, (int32_t)ql, q_string);
     // }
-    exz->ps += ts; exz->pe += ts;
-    exz->ts += qs; exz->te += qs;
     return 1;
 }
 
@@ -21069,9 +21237,14 @@ int64_t gen_trace)
         if(thre <= (*pthre)) return 0;
         (*pthre) = thre;
         
-        q_string = qstr + qs; 
+        q_string = qstr + qs;
         t_string = retrieve_str_seq_exz(tu, ts, tl, (*pts), (*pte)-(*pts), rev, uref, hpc_g, rref, id);
         (*pts) = ts; (*pte) = te;
+
+        if((ql == tl) && ((mode != 3) || (aux_beg == 0)) && ed_exact_span_equal(q_string, t_string, ql)) {
+            set_exact_exz_aligned(exz, ql, tl, qs, ts, gen_trace);
+            return 1;
+        }
 
         if(!gen_trace) {
             if(mode == 0) { //global
@@ -21085,7 +21258,7 @@ int64_t gen_trace)
             }
         } else {
             if(mode == 0) { //global
-                cal_exz_global(t_string, tl, q_string, ql, thre, exz);
+                cal_exz_global_trace_trim(t_string, tl, q_string, ql, thre, exz);
             } else if(mode == 1) {///forward extension
                 cal_exz_extension_0(t_string, tl, q_string, ql, thre, exz);
             } else if(mode == 2) {///backward extension
@@ -21144,13 +21317,8 @@ int64_t mode, overlap_region *z)
     t_string = retrieve_str_seq_exz(tu, ts, tl, (*pts), (*pte)-(*pts), rev, uref, hpc_g, rref, id);
     (*pts) = ts; (*pte) = te;
 
-    if(memcmp(q_string, t_string, ql)) return 0;
-    exz->err = 0; push_trace(&(exz->cigar), 0, ql);
-    exz->pl = tl; exz->ps = 0; exz->pe = tl-1;
-    exz->tl = ql; exz->ts = 0; exz->te = ql-1;
-    
-    exz->ps += ts; exz->pe += ts;
-    exz->ts += qs; exz->te += qs;
+    if(!ed_exact_span_equal(q_string, t_string, ql)) return 0;
+    set_exact_exz_aligned_from_span(exz, ql, tl, qs, ts);
     return 1;
 }
 
@@ -21388,26 +21556,21 @@ int64_t estimate_err, overlap_region *aux_o)
 
 void set_exact_exz(bit_extz_t *exz, int64_t qs, int64_t qe, int64_t ts, int64_t te)
 {
-    clear_align(*exz); exz->thre = 0; exz->cigar.n = 0;
-    exz->err = 0; push_trace(&(exz->cigar), 0, qe - qs);
-    exz->pl = te - ts; exz->ps = 0; exz->pe = exz->pl-1;
-    exz->tl = qe - qs; exz->ts = 0; exz->te = exz->tl-1;
-    exz->ps += ts; exz->pe += ts;
-    exz->ts += qs; exz->te += qs;
+    set_exact_exz_aligned(exz, qe - qs, te - ts, qs, ts, 1);
 }
 
 
-int64_t hc_aln_exz_adv_hc(overlap_region *z, const ul_idx_t *uref, hpc_t *hpc_g, All_reads *rref, 
-char* qstr, UC_Read *tu, int64_t qs, int64_t qe, int64_t ts, int64_t te, int64_t mode, int64_t wl, 
-bit_extz_t *exz, int64_t q_tot, double e_rate, int64_t maxl, int64_t maxe, int64_t force_l, 
-int64_t estimate_err, overlap_region *aux_o)
+int64_t hc_aln_exz_adv_hc(overlap_region *z, const ul_idx_t *uref, hpc_t *hpc_g, All_reads *rref,
+char* qstr, UC_Read *tu, int64_t qs, int64_t qe, int64_t ts, int64_t te, int64_t mode, int64_t wl,
+bit_extz_t *exz, int64_t q_tot, double e_rate, int64_t maxl, int64_t maxe, int64_t force_l,
+int64_t estimate_err, overlap_region *aux_o, int64_t *estimate_wid)
 {
     clear_align(*exz); exz->thre = 0; 
     if(((ts == -1) && (te == -1))) mode = 3;///set to semi-global
     int64_t thre, ql = qe - qs, thre0, pts = -1, pte = -1, pthre = -1, full = 0;
     if(ql == 0 && (te-ts) == 0) return 1;
     if((ql <= 0) || (te-ts) <= 0) return 0;
-    if(estimate_err < 0) estimate_err = cal_estimate_err_hc(z, wl, qs, qe, ts, te, e_rate, &full);
+    if(estimate_err < 0) estimate_err = cal_estimate_err_hc_hint(z, wl, qs, qe, ts, te, e_rate, &full, estimate_wid);
         
     // if(ql <= 16) {
     if(estimate_err == 0) {
@@ -21485,15 +21648,15 @@ int64_t estimate_err, overlap_region *aux_o)
     
 }
 
-int64_t hc_aln_exz_non_retrieve_adv_hc(overlap_region *z, char* qstr, char* tstr, int64_t qs, int64_t qe, int64_t ts, int64_t te, int64_t mode, int64_t wl, 
-bit_extz_t *exz, int64_t q_tot, int64_t t_tot, double e_rate, int64_t maxl, int64_t maxe, int64_t force_l, int64_t estimate_err, overlap_region *aux_o)
+int64_t hc_aln_exz_non_retrieve_adv_hc(overlap_region *z, char* qstr, char* tstr, int64_t qs, int64_t qe, int64_t ts, int64_t te, int64_t mode, int64_t wl,
+bit_extz_t *exz, int64_t q_tot, int64_t t_tot, double e_rate, int64_t maxl, int64_t maxe, int64_t force_l, int64_t estimate_err, overlap_region *aux_o, int64_t *estimate_wid)
 {
     clear_align(*exz); exz->thre = 0; 
     if(((ts == -1) && (te == -1))) mode = 3;///set to semi-global
     int64_t thre, ql = qe - qs, thre0, pthre = -1, full = 0;
     if(ql == 0 && (te-ts) == 0) return 1;
     if((ql <= 0) || (te-ts) <= 0) return 0;
-    if(estimate_err < 0) estimate_err = cal_estimate_err_hc(z, wl, qs, qe, ts, te, e_rate, &full);
+    if(estimate_err < 0) estimate_err = cal_estimate_err_hc_hint(z, wl, qs, qe, ts, te, e_rate, &full, estimate_wid);
     
 
     
@@ -22826,10 +22989,10 @@ bit_extz_t *exz, overlap_region *aux_o, double e_rate, int64_t ql, int64_t tl, u
     }
 }
 
-void gc_ovlp_base_direct(overlap_region *z, k_mer_hit *ch_a, int64_t ch_n, int64_t wl, ul_idx_t *udb, char* qstr, UC_Read *tu, 
+void gc_ovlp_base_direct(overlap_region *z, k_mer_hit *ch_a, int64_t ch_n, int64_t wl, ul_idx_t *udb, char* qstr, UC_Read *tu,
 bit_extz_t *exz, overlap_region *aux_o, double e_rate, int64_t ql, int64_t tl, uint64_t rid, int64_t pre_mode)
 {
-    int64_t i, l, mode, q[2], t[2], qr, tr, is_done, zn, si, ei;
+    int64_t i, l, mode, q[2], t[2], qr, tr, is_done, zn, si, ei, estimate_wid = -1;
 
     if((pre_mode < 0) && (z->non_homopolymer_errors == 0) && (z->w_list.n)) {
         zn = z->w_list.n;
@@ -22899,8 +23062,8 @@ bit_extz_t *exz, overlap_region *aux_o, double e_rate, int64_t ql, int64_t tl, u
         }
 
         if(mode == 1 || mode == 2) adjust_ext_offset(&(q[0]), &(q[1]), &(t[0]), &(t[1]), ql, tl, 0, mode);
-        is_done = hc_aln_exz_adv_hc(z, udb, NULL, NULL, qstr, tu, q[0], q[1], t[0], t[1], mode, wl, exz, ql, e_rate, 
-        MAX_SIN_L, MAX_SIN_E, FORCE_SIN_L, -1, aux_o);
+        is_done = hc_aln_exz_adv_hc(z, udb, NULL, NULL, qstr, tu, q[0], q[1], t[0], t[1], mode, wl, exz, ql, e_rate,
+        MAX_SIN_L, MAX_SIN_E, FORCE_SIN_L, -1, aux_o, &estimate_wid);
                 
         if(!is_done) {///postprocess
             push_unmap_alnw(aux_o, q[0], q[1]-1, t[0], t[1]-1, mode);
@@ -22910,10 +23073,10 @@ bit_extz_t *exz, overlap_region *aux_o, double e_rate, int64_t ql, int64_t tl, u
 }
 
 
-void hc_ovlp_base_direct(overlap_region *z, k_mer_hit *ch_a, int64_t ch_n, int64_t wl, All_reads *rref, char* qstr, UC_Read *tu, 
+void hc_ovlp_base_direct(overlap_region *z, k_mer_hit *ch_a, int64_t ch_n, int64_t wl, All_reads *rref, char* qstr, UC_Read *tu,
 bit_extz_t *exz, overlap_region *aux_o, double e_rate, int64_t ql, int64_t tl, uint64_t rid, int64_t pre_mode)
 {
-    int64_t i, l, mode, q[2], t[2], qr, tr, is_done, zn, si, ei;
+    int64_t i, l, mode, q[2], t[2], qr, tr, is_done, zn, si, ei, estimate_wid = -1;
 
     if((pre_mode < 0) && (z->non_homopolymer_errors == 0) && (z->w_list.n)) {
         zn = z->w_list.n;
@@ -22983,8 +23146,8 @@ bit_extz_t *exz, overlap_region *aux_o, double e_rate, int64_t ql, int64_t tl, u
         }
 
         if(mode == 1 || mode == 2) adjust_ext_offset(&(q[0]), &(q[1]), &(t[0]), &(t[1]), ql, tl, 0, mode);
-        is_done = hc_aln_exz_adv_hc(z, NULL, NULL, rref, qstr, tu, q[0], q[1], t[0], t[1], mode, wl, exz, ql, e_rate, 
-        MAX_SIN_L, MAX_SIN_E, FORCE_SIN_L, -1, aux_o);
+        is_done = hc_aln_exz_adv_hc(z, NULL, NULL, rref, qstr, tu, q[0], q[1], t[0], t[1], mode, wl, exz, ql, e_rate,
+        MAX_SIN_L, MAX_SIN_E, FORCE_SIN_L, -1, aux_o, &estimate_wid);
                 
         if(!is_done) {///postprocess
             push_unmap_alnw(aux_o, q[0], q[1]-1, t[0], t[1]-1, mode);
@@ -22995,7 +23158,7 @@ bit_extz_t *exz, overlap_region *aux_o, double e_rate, int64_t ql, int64_t tl, u
 
 void hc_ovlp_base_non_retrieve_direct(overlap_region *z, k_mer_hit *ch_a, int64_t ch_n, int64_t wl, char* qstr, char* tstr, bit_extz_t *exz, overlap_region *aux_o, double e_rate, int64_t ql, int64_t tl, uint64_t rid)
 {
-    int64_t i, l, mode, q[2], t[2], qr, tr, is_done, zn;
+    int64_t i, l, mode, q[2], t[2], qr, tr, is_done, zn, estimate_wid = -1;
 
     if(z->non_homopolymer_errors == 0 && z->w_list.n) {
         zn = z->w_list.n;
@@ -23057,10 +23220,10 @@ void hc_ovlp_base_non_retrieve_direct(overlap_region *z, k_mer_hit *ch_a, int64_
 
         // if(z->x_id == 57 && z->y_id == 2175) {
         if(mode == 1 || mode == 2) adjust_ext_offset(&(q[0]), &(q[1]), &(t[0]), &(t[1]), ql, tl, 0, mode);
-        //     fprintf(stderr, "#[M::%s::] utg%.6dl(%c), q::[%ld, %ld), t::[%ld, %ld), mode::%ld\n", 
+        //     fprintf(stderr, "#[M::%s::] utg%.6dl(%c), q::[%ld, %ld), t::[%ld, %ld), mode::%ld\n",
         //             __func__, (int32_t)z->y_id+1, "+-"[z->y_pos_strand], q[0], q[1], t[0], t[1], mode);
         // }
-        is_done = hc_aln_exz_non_retrieve_adv_hc(z, qstr, tstr, q[0], q[1], t[0], t[1], mode, wl, exz, ql, tl, e_rate, MAX_SIN_L, MAX_SIN_E, FORCE_SIN_L, -1, aux_o);
+        is_done = hc_aln_exz_non_retrieve_adv_hc(z, qstr, tstr, q[0], q[1], t[0], t[1], mode, wl, exz, ql, tl, e_rate, MAX_SIN_L, MAX_SIN_E, FORCE_SIN_L, -1, aux_o, &estimate_wid);
 
         // if(z->x_id == 57 && z->y_id == 2175) {
             //     fprintf(stderr, "-is_done::%ld[M::%s::] utg%.6dl(%c), q::[%ld, %ld), t::[%ld, %ld), mode::%ld, ch_n::%ld\n", 
@@ -23276,7 +23439,7 @@ uint8_t hc_ovlp_base_non_retrieve_direct_scc(overlap_region *z, k_mer_hit *ch_a,
         } else {
             est_err = cal_estimate_err_scc(scc, q[0], q[1], t[0], t[1], &qk, &tk, &ck);
         }
-        is_done = hc_aln_exz_non_retrieve_adv_hc(z, qstr, tstr, q[0], q[1], t[0], t[1], mode, -1, exz, ql, tl, e_rate, MAX_SIN_L, MAX_SIN_E, FORCE_SIN_L, est_err, aux_o);
+        is_done = hc_aln_exz_non_retrieve_adv_hc(z, qstr, tstr, q[0], q[1], t[0], t[1], mode, -1, exz, ql, tl, e_rate, MAX_SIN_L, MAX_SIN_E, FORCE_SIN_L, est_err, aux_o, NULL);
 
         if(!is_done) {///postprocess
             est_hd = 0;
@@ -24464,12 +24627,193 @@ inline int64_t cal0_ew(bit_extz_t *ez, int64_t ck, int64_t xk, int64_t s, int64_
     return err;
 }
 
+inline int64_t first_hc_nonzero_byte64(uint64_t w)
+{
+#if defined(__GNUC__) && defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+    return ((int64_t)__builtin_ctzll(w)) >> 3;
+#else
+    int64_t i;
+    for (i = 0; i < 8; ++i) {
+        if(((w >> (i << 3)) & 0xffu) != 0) return i;
+    }
+    return 8;
+#endif
+}
+
+inline int64_t next_hc_flagged_site(uint8_t *f, int64_t t, int64_t e, int64_t s)
+{
+    uint8_t *z = f + (t - s), *ze = f + (e - s);
+    while (z < ze && (((uintptr_t)z)&7)) {
+        if(*z) return s + (z - f);
+        z++;
+    }
+    while ((ze - z) >= 64) {
+        uint64_t w0, w1, w2, w3, w4, w5, w6, w7;
+        memcpy(&w0, z, 8);
+        if(w0) return s + (z - f) + first_hc_nonzero_byte64(w0);
+        memcpy(&w1, z + 8, 8);
+        if(w1) return s + (z - f) + 8 + first_hc_nonzero_byte64(w1);
+        memcpy(&w2, z + 16, 8);
+        if(w2) return s + (z - f) + 16 + first_hc_nonzero_byte64(w2);
+        memcpy(&w3, z + 24, 8);
+        if(w3) return s + (z - f) + 24 + first_hc_nonzero_byte64(w3);
+        memcpy(&w4, z + 32, 8);
+        if(w4) return s + (z - f) + 32 + first_hc_nonzero_byte64(w4);
+        memcpy(&w5, z + 40, 8);
+        if(w5) return s + (z - f) + 40 + first_hc_nonzero_byte64(w5);
+        memcpy(&w6, z + 48, 8);
+        if(w6) return s + (z - f) + 48 + first_hc_nonzero_byte64(w6);
+        memcpy(&w7, z + 56, 8);
+        if(w7) return s + (z - f) + 56 + first_hc_nonzero_byte64(w7);
+        z += 64;
+    }
+    while ((ze - z) >= 32) {
+        uint64_t w0, w1, w2, w3;
+        memcpy(&w0, z, 8);
+        if(w0) return s + (z - f) + first_hc_nonzero_byte64(w0);
+        memcpy(&w1, z + 8, 8);
+        if(w1) return s + (z - f) + 8 + first_hc_nonzero_byte64(w1);
+        memcpy(&w2, z + 16, 8);
+        if(w2) return s + (z - f) + 16 + first_hc_nonzero_byte64(w2);
+        memcpy(&w3, z + 24, 8);
+        if(w3) return s + (z - f) + 24 + first_hc_nonzero_byte64(w3);
+        z += 32;
+    }
+    while ((ze - z) >= 8) {
+        uint64_t w;
+        memcpy(&w, z, 8);
+        if(w) return s + (z - f) + first_hc_nonzero_byte64(w);
+        z += 8;
+    }
+    while (z < ze && !(*z)) z++;
+    return s + (z - f);
+}
+
+inline uint8_t sat_inc_hc_flag_byte(uint8_t c)
+{
+    return ((c <= 126)?(c + 1):(127));
+}
+
+inline uint64_t sat_inc_hc_flag_word64(uint64_t w)
+{
+    const uint64_t high = 0x8080808080808080ULL;
+    const uint64_t one = 0x0101010101010101ULL;
+    uint64_t y;
+    if(w & high) return UINT64_MAX;
+    y = w + one;
+    return y - ((y & high) >> 7);
+}
+
+inline void sat_inc_hc_flag_word(uint8_t *z)
+{
+    uint64_t w, y;
+    memcpy(&w, z, sizeof(w));
+    y = sat_inc_hc_flag_word64(w);
+    if(y != UINT64_MAX) {
+        memcpy(z, &y, sizeof(y));
+    } else {
+        z[0] = sat_inc_hc_flag_byte(z[0]);
+        z[1] = sat_inc_hc_flag_byte(z[1]);
+        z[2] = sat_inc_hc_flag_byte(z[2]);
+        z[3] = sat_inc_hc_flag_byte(z[3]);
+        z[4] = sat_inc_hc_flag_byte(z[4]);
+        z[5] = sat_inc_hc_flag_byte(z[5]);
+        z[6] = sat_inc_hc_flag_byte(z[6]);
+        z[7] = sat_inc_hc_flag_byte(z[7]);
+    }
+}
+
+inline void sat_inc_hc_flag_range(uint8_t *f, int64_t s, int64_t e, int64_t base)
+{
+    uint8_t *z = f + (s - base), *ze = f + (e - base);
+    while ((ze - z) >= 64) {
+        sat_inc_hc_flag_word(z);
+        sat_inc_hc_flag_word(z + 8);
+        sat_inc_hc_flag_word(z + 16);
+        sat_inc_hc_flag_word(z + 24);
+        sat_inc_hc_flag_word(z + 32);
+        sat_inc_hc_flag_word(z + 40);
+        sat_inc_hc_flag_word(z + 48);
+        sat_inc_hc_flag_word(z + 56);
+        z += 64;
+    }
+    while ((ze - z) >= 32) {
+        sat_inc_hc_flag_word(z);
+        sat_inc_hc_flag_word(z + 8);
+        sat_inc_hc_flag_word(z + 16);
+        sat_inc_hc_flag_word(z + 24);
+        z += 32;
+    }
+    while ((ze - z) >= 16) {
+        sat_inc_hc_flag_word(z);
+        sat_inc_hc_flag_word(z + 8);
+        z += 16;
+    }
+    while ((ze - z) >= 8) {
+        sat_inc_hc_flag_word(z);
+        z += 8;
+    }
+    while (z < ze) {
+        *z = sat_inc_hc_flag_byte(*z);
+        z++;
+    }
+}
+
+inline void push_hc_base_evidence(haplotype_evdience_alloc* hp, uint64_t oid, int64_t site,
+char base, int64_t overlap_site, uint8_t type)
+{
+    haplotype_evdience ev;
+    ev.misBase = base;
+    ev.overlapID = oid;
+    ev.site = site;
+    ev.overlapSite = overlap_site;
+    ev.type = type;
+    ev.cov = 1;
+    addHaplotypeEvdience(hp, &ev, NULL);
+}
+
+inline void emit_hc_match_evidence(bit_extz_t *ez, haplotype_evdience_alloc* hp, char *qstr,
+ul_ov_t *p, uint8_t *f, int64_t s, int64_t os, int64_t oe, int64_t ws, int64_t we,
+int64_t ck, int64_t xk, int64_t yk, uint64_t h0_w)
+{
+    int64_t t, sa0, ea0, yo; uint8_t om; uint64_t oid = ovlp_id(*p);
+    for (t = next_hc_flagged_site(f, os, oe, s); t < oe; t = next_hc_flagged_site(f, t + 1, oe, s)) {
+        sa0 = t - h0_w; ea0 = t + h0_w;
+        if(((sa0 >= ws) && (ea0 <= we)) || (cal0_ew(ez, ck, xk, sa0, ea0, h0_w_p) <= h0_w_p)) {
+            yo = t - xk + yk;
+            om = ((f[t-s]==3)?1:0);
+            push_hc_base_evidence(hp, oid, t, qstr[t], yo, (om<<1));
+        }
+    }
+}
+
+inline void emit_hc_snp_evidence(overlap_region *z, All_reads *rref, haplotype_evdience_alloc* hp,
+UC_Read *tu, char **ystr, int64_t *yk0, int64_t yk1, ul_ov_t *p, uint8_t *f, int64_t s,
+int64_t os, int64_t oe, int64_t xk, int64_t yk, uint64_t hpc_len)
+{
+    int64_t t, yo; uint8_t om; uint64_t oid = ovlp_id(*p);
+    for (t = next_hc_flagged_site(f, os, oe, s); t < oe; t = next_hc_flagged_site(f, t + 1, oe, s)) {
+        yo = t - xk + yk;
+        if(!(*ystr)) {
+            (*yk0) = yo;
+            (*yk0) -= hpc_len; if((*yk0) < 0) (*yk0) = 0;
+            UC_Read_resize((*tu), (yk1 - (*yk0))); (*ystr) = tu->seq;
+            recover_UC_Read_sub_region((*ystr), (*yk0), (yk1 - (*yk0)), z->y_pos_strand, rref, z->y_id);
+        }
+
+        om = ((f[t-s]==3)?1:0);
+        yo -= (*yk0);
+        if((!om) && (hpc_len) && (hpc_mask_ff((*ystr), yk1 - (*yk0), yo, hpc_len, HPC_RR, NULL, -1, -1, HPC_CC, NULL, NULL))) om = 1;
+        push_hc_base_evidence(hp, oid, t, (*ystr)[yo], yo + (*yk0), (om<<1) + 1);
+    }
+}
+
 ///[s, e)
 int64_t extract_sub_cigar_hc(overlap_region *z, All_reads *rref, haplotype_evdience_alloc* hp, char *qstr, uint64_t ql, UC_Read* tu, int64_t s, int64_t e, ul_ov_t *p, int64_t set_f, uint8_t *f, uint8_t occ_thres, uint64_t hpc_len, uint64_t h0_w)
 {
     // fprintf(stderr, "\n[M::%s]\ts::%ld\te::%ld\tset_f::%ld\tovlp_id::%u\twid::%u\n", __func__, s, e, set_f, ovlp_id(*p), ovlp_cur_wid(*p));
     // if((!set_f) && (!ovlp_cur_ylen(*p))) return 1;///no potential informative site
-    int64_t wk = ovlp_cur_wid(*p), xk = ovlp_cur_xoff(*p), yk = ovlp_cur_yoff(*p), ck = ovlp_cur_coff(*p), os, oe, sa0, ea0, t;
+    int64_t wk = ovlp_cur_wid(*p), xk = ovlp_cur_xoff(*p), yk = ovlp_cur_yoff(*p), ck = ovlp_cur_coff(*p), os, oe;
     bit_extz_t ez; int64_t bd = ovlp_bd(*p), s0, e0; char *ystr = NULL;
     s0 = ((int64_t)(z->w_list.a[wk].x_start)) + bd; 
     e0 = ((int64_t)(z->w_list.a[wk].x_end)) + 1 - bd;
@@ -24480,7 +24824,7 @@ int64_t extract_sub_cigar_hc(overlap_region *z, All_reads *rref, haplotype_evdie
 
     set_bit_extz_t(ez, (*z), wk);
     if(!ez.cigar.n) return -1;
-    int64_t cn = ez.cigar.n, op; int64_t ws, we, ovlp, xk0, yk0, ck0, yk1 = -1, /**xk1 = -1, ck1 = -1,**/ yl; haplotype_evdience ev; uint8_t om;
+    int64_t cn = ez.cigar.n, op, ol; int64_t ws, we, ovlp, xk0, yk0, ck0, yk1 = -1, /**xk1 = -1, ck1 = -1,**/ yl;
     xk0 = xk; yk0 = yk; ck0 = ck; ///for assertion
     if((ck < 0) || (ck > cn)) {//(*ck) == cn is allowed
         ck = 0; xk = ez.ts; yk = ez.ps;
@@ -24488,17 +24832,22 @@ int64_t extract_sub_cigar_hc(overlap_region *z, All_reads *rref, haplotype_evdie
     
     while (ck > 0 && xk > s) {///x -> t; y -> p
         --ck;
-        op = ez.cigar.a[ck]>>14;
-        if(op!=2) xk -= (ez.cigar.a[ck]&(0x3fff));
-        if(op!=3) yk -= (ez.cigar.a[ck]&(0x3fff)); 
+        op = ez.cigar.a[ck]>>14; ol = ez.cigar.a[ck]&(0x3fff);
+        if(op!=2) xk -= ol;
+        if(op!=3) yk -= ol;
     }
-    
+
     if(set_f) {
         ovlp_cur_ylen(*p) = 0;
-        xk0 = xk; yk0 = yk; ck0 = ck; 
+        xk0 = xk; yk0 = yk; ck0 = ck;
+        if(ez.err == 0) {
+            ovlp_cur_xoff(*p) = xk0; ovlp_cur_yoff(*p) = yk0; ovlp_cur_coff(*p) = ck0;
+            ovlp_cur_ylen(*p) = 0;
+            return 1;
+        }
     } else {
         assert(xk0 == xk); assert(yk0 == yk); assert(ck0 == ck);
-        yk1 = yk0 + ovlp_cur_ylen(*p); yl = Get_READ_LENGTH((*rref), z->y_id);
+        yk1 = yk0 + ovlp_cur_ylen(*p);
 
         // UC_Read_resize(*tu, ovlp_cur_ylen(*p)); ystr = tu->seq; 
         // if(is_dbg) fprintf(stderr, "[M::%s] set_f::%ld, yk0::%ld, ovlp_cur_ylen::%u, ylen::%lu\n", __func__, set_f, yk0, ovlp_cur_ylen(*p), Get_READ_LENGTH((*rref), z->y_id));
@@ -24508,10 +24857,10 @@ int64_t extract_sub_cigar_hc(overlap_region *z, All_reads *rref, haplotype_evdie
     // if(is_dbg) fprintf(stderr, "---0---[M::%s] set_f::%ld, yk::%ld\n", __func__, set_f, yk);
      //some cigar will span s or e
     while (ck < cn && xk < e) {//[s, e)
-        ws = xk; 
-        op = ez.cigar.a[ck]>>14;
-        if(op!=2) xk += (ez.cigar.a[ck]&(0x3fff));
-        if(op!=3) yk += (ez.cigar.a[ck]&(0x3fff)); 
+        ws = xk;
+        op = ez.cigar.a[ck]>>14; ol = ez.cigar.a[ck]&(0x3fff);
+        if(op!=2) xk += ol;
+        if(op!=3) yk += ol;
         ck++; we = xk;
         if(op != 0 && op != 1) continue;///only collect match/snp
 
@@ -24521,9 +24870,7 @@ int64_t extract_sub_cigar_hc(overlap_region *z, All_reads *rref, haplotype_evdie
 
         if(set_f) {
             if(op == 1) {
-                for (t = os; t < oe; t++) {
-                    f[t-s] = ((f[t-s]<=126)?(f[t-s]+1):(127));
-                }
+                sat_inc_hc_flag_range(f, os, oe, s);
                 // if(!hpc_len) {
                 //     yk1 = oe-xk+yk;
                 // } else {
@@ -24533,49 +24880,9 @@ int64_t extract_sub_cigar_hc(overlap_region *z, All_reads *rref, haplotype_evdie
             }
         } else {
             if(op == 0) {
-                for (t = os; t < oe; t++) {
-                    if(f[t-s]) {
-                        sa0 = t - h0_w; ea0 = t + h0_w;
-                        ///r789
-                        if(((sa0 >= ws) && (ea0 <= we)) || (cal0_ew(&ez, ck, xk, sa0, ea0, h0_w_p) <= h0_w_p)) {
-                            om = ((f[t-s]==3)?1:0);
-                            ev.misBase = qstr[t];
-                            ev.overlapID = ovlp_id(*p);
-                            ev.site = t;
-                            ev.overlapSite = t-xk+yk;
-                            ev.type = (om<<1);
-                            ev.cov = 1;
-                            addHaplotypeEvdience(hp, &ev, NULL);
-                        }
-                    }
-                }
+                emit_hc_match_evidence(&ez, hp, qstr, p, f, s, os, oe, ws, we, ck, xk, yk, h0_w);
             } else if(op == 1) {
-                for (t = os; t < oe; t++) {
-                    if(f[t-s]) {
-                        if(!ystr) {
-                            // yk0 = ((hpc_len)?(detect_near_cc_tlen(&ez, ck, xk, yk, 1)):(t-xk+yk));
-                            yk0 = t-xk+yk;
-                            yk0 -= hpc_len; if(yk0 < 0) yk0 = 0;
-                            UC_Read_resize(*tu, (yk1 - yk0)); ystr = tu->seq; 
-                            recover_UC_Read_sub_region(ystr, yk0, (yk1 - yk0), z->y_pos_strand, rref, z->y_id);
-                        }
-
-                        om = ((f[t-s]==3)?1:0);
-                        if((!om) && (hpc_len) && (hpc_mask_ff(ystr, yk1 - yk0, t-xk+yk-yk0, hpc_len, HPC_RR, NULL, -1, -1, HPC_CC, NULL, NULL))) om = 1;
-
-                        ev.misBase = ystr[t-xk+yk-yk0];
-                        ev.overlapID = ovlp_id(*p);
-                        ev.site = t;
-                        ev.overlapSite = t-xk+yk;
-                        ev.type = (om<<1) + 1;
-                        ev.cov = 1;
-                        addHaplotypeEvdience(hp, &ev, NULL);
-                        // if(ev.overlapID == 21 && ev.site == 17129) {
-                        //     fprintf(stderr, "[M::%s]\ts::%ld\te::%ld\tck::%ld\txk::%ld\tyk::%ld\tset_f::%ld\n", __func__, s, e, ck, xk, yk, set_f);
-                        // }
-                    }
-
-                }
+                emit_hc_snp_evidence(z, rref, hp, tu, &ystr, &yk0, yk1, p, f, s, os, oe, xk, yk, hpc_len);
             }
         }
     }
@@ -24605,7 +24912,7 @@ int64_t extract_sub_cigar_hc(overlap_region *z, All_reads *rref, haplotype_evdie
 ///[s, e)
 int64_t extract_sub_cigar_hca(overlap_region *z, All_reads *rref, haplotype_evdience_alloc* hp, char *qstr, uint64_t ql, UC_Read* tu, int64_t s, int64_t e, ul_ov_t *p, int64_t set_f, uint8_t *f, uint8_t occ_thres, uint64_t hpc_len, uint64_t h0_w)
 {
-    int64_t wk = ovlp_cur_wid(*p), xk = ovlp_cur_xoff(*p), yk = ovlp_cur_yoff(*p), ck = ovlp_cur_coff(*p), wn = z->w_list.n, wkb, os, oe, sa0, ea0, t;
+    int64_t wk = ovlp_cur_wid(*p), xk = ovlp_cur_xoff(*p), yk = ovlp_cur_yoff(*p), ck = ovlp_cur_coff(*p), wn = z->w_list.n, wkb, os, oe;
     bit_extz_t ez; int64_t bd = ovlp_bd(*p), s0, e0, ovlp, ws, we; char *ystr = NULL;
 
     if((wn <= 0) || (e <= s)) return -1;
@@ -24635,7 +24942,7 @@ int64_t extract_sub_cigar_hca(overlap_region *z, All_reads *rref, haplotype_evdi
     }
     if((wk < 0) || (wk >= wn)) return -1;
 
-    int64_t cn, op; int64_t xk0, yk0, ck0, wk0, yk1 = -1, xk2, yk2, ck2, wk2, yl; haplotype_evdience ev; uint8_t om;
+    int64_t cn, op, ol; int64_t xk0, yk0, ck0, wk0, yk1 = -1, xk2, yk2, ck2, wk2, yl;
     ws = z->w_list.a[wk].x_start; we = z->w_list.a[wk].x_end + 1;
     os = MAX(s, ws); oe = MIN(e, we);
     ovlp = ((oe>os)? (oe-os):0);
@@ -24672,9 +24979,9 @@ int64_t extract_sub_cigar_hca(overlap_region *z, All_reads *rref, haplotype_evdi
 
         while (ck > 0 && xk > s) {///x -> t; y -> p
             --ck;
-            op = ez.cigar.a[ck]>>14;
-            if(op!=2) xk -= (ez.cigar.a[ck]&(0x3fff));
-            if(op!=3) yk -= (ez.cigar.a[ck]&(0x3fff)); 
+            op = ez.cigar.a[ck]>>14; ol = ez.cigar.a[ck]&(0x3fff);
+            if(op!=2) xk -= ol;
+            if(op!=3) yk -= ol;
         }
 
         if(wk0 < 0) {///first window
@@ -24683,16 +24990,20 @@ int64_t extract_sub_cigar_hca(overlap_region *z, All_reads *rref, haplotype_evdi
             } else {
                 wk0 = ovlp_cur_wid(*p); xk0 = ovlp_cur_xoff(*p); yk0 = ovlp_cur_yoff(*p); ck0 = ovlp_cur_coff(*p);
                 assert(wk0 == wk); assert(xk0 == xk); assert(yk0 == yk); assert(ck0 == ck);
-                yk1 = yk0 + ovlp_cur_ylen(*p); yl = Get_READ_LENGTH((*rref), z->y_id);
+                yk1 = yk0 + ovlp_cur_ylen(*p);
             }
+        }
+        if(set_f && ez.err == 0) {
+            xk = yk = ck = -1;
+            continue;
         }
 
         //some cigar will span s or e
         while (ck < cn && xk < e) {//[s, e)
-            ws = xk; 
-            op = ez.cigar.a[ck]>>14;
-            if(op!=2) xk += (ez.cigar.a[ck]&(0x3fff));
-            if(op!=3) yk += (ez.cigar.a[ck]&(0x3fff)); 
+            ws = xk;
+            op = ez.cigar.a[ck]>>14; ol = ez.cigar.a[ck]&(0x3fff);
+            if(op!=2) xk += ol;
+            if(op!=3) yk += ol;
             ck++; we = xk;
             if(op != 0 && op != 1) continue;///only collect match/snp
 
@@ -24702,53 +25013,14 @@ int64_t extract_sub_cigar_hca(overlap_region *z, All_reads *rref, haplotype_evdi
 
             if(set_f) {
                 if(op == 1) {
-                    for (t = os; t < oe; t++) {
-                        f[t-s] = ((f[t-s]<=126)?(f[t-s]+1):(127));
-                    }
+                    sat_inc_hc_flag_range(f, os, oe, s);
                     yk1 = oe-xk+yk;
                 }
             } else {
                 if(op == 0) {
-                    for (t = os; t < oe; t++) {
-                        if(f[t-s]) {
-                            sa0 = t - h0_w; ea0 = t + h0_w;
-                            ///r789
-                            if(((sa0 >= ws) && (ea0 <= we)) || (cal0_ew(&ez, ck, xk, sa0, ea0, h0_w_p) <= h0_w_p)) {
-                                om = ((f[t-s]==3)?1:0);
-                                ev.misBase = qstr[t];
-                                ev.overlapID = ovlp_id(*p);
-                                ev.site = t;
-                                ev.overlapSite = t-xk+yk;
-                                ev.type = (om<<1);
-                                ev.cov = 1;
-                                addHaplotypeEvdience(hp, &ev, NULL);
-                            }
-                        }
-                    }
+                    emit_hc_match_evidence(&ez, hp, qstr, p, f, s, os, oe, ws, we, ck, xk, yk, h0_w);
                 } else if(op == 1) {
-                    for (t = os; t < oe; t++) {
-                        if(f[t-s]) {
-                            if(!ystr) {
-                                // yk0 = ((hpc_len)?(detect_near_cc_tlen(&ez, ck, xk, yk, 1)):(t-xk+yk));
-                                yk0 = t-xk+yk;
-                                yk0 -= hpc_len; if(yk0 < 0) yk0 = 0;
-                                UC_Read_resize(*tu, (yk1 - yk0)); ystr = tu->seq; 
-                                recover_UC_Read_sub_region(ystr, yk0, (yk1 - yk0), z->y_pos_strand, rref, z->y_id);
-                            }
-
-                            om = ((f[t-s]==3)?1:0);
-                            if((!om) && (hpc_len) && (hpc_mask_ff(ystr, yk1 - yk0, t-xk+yk-yk0, hpc_len, HPC_RR, NULL, -1, -1, HPC_CC, NULL, NULL))) om = 1;
-
-                            ev.misBase = ystr[t-xk+yk-yk0];
-                            ev.overlapID = ovlp_id(*p);
-                            ev.site = t;
-                            ev.overlapSite = t-xk+yk;
-                            ev.type = (om<<1) + 1;
-                            ev.cov = 1;
-                            addHaplotypeEvdience(hp, &ev, NULL);
-                        }
-
-                    }
+                    emit_hc_snp_evidence(z, rref, hp, tu, &ystr, &yk0, yk1, p, f, s, os, oe, xk, yk, hpc_len);
                 }
             }
         }
@@ -31227,7 +31499,7 @@ int64_t max_lgap, double sgap_rate, int64_t sgap)///[s, e)
                                                 ol->list[aln->a[(uint32_t)buf[0]].qn].y_pos_strand, ol->list[aln->a[(uint32_t)buf[0]].qn].y_id);
                 }
                 tstring = retrive_str_piece_exz(rref, uref, str1, p_y[0], p_y[1]-p_y[0], z->y_pos_strand, z->y_id);
-                if(memcmp(qstring, tstring, (p_y[1]-p_y[0]))) {
+                if(!ed_exact_span_equal(qstring, tstring, (p_y[1]-p_y[0]))) {
                     // fprintf(stderr, "[M::%s::] qs::%ld, qe::%lu, ts::%ld, te::%lu, err::%ld, rts::%ld, rte::%lu, err::%ld\n", 
                     // __func__, ws, we, p_y[0], p_y[1], r_err, r_y[0], r_y[1], p_err);
                     // fprintf(stderr, "str0::%.*s\n", (int32_t)(r_y[1]-r_y[0]), str0);

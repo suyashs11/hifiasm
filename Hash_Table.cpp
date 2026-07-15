@@ -1540,6 +1540,88 @@ inline int32_t comput_sc_ch_ec(const k_mer_hit *ai, const k_mer_hit *aj, double 
     return sc;
 }
 
+typedef struct {
+    int64_t self_offset;
+    int64_t offset;
+    int32_t q_span;
+    int32_t cnt_norm;
+    uint8_t strand;
+} lchain_anchor_cache_t;
+
+inline void set_lchain_anchor_cache(lchain_anchor_cache_t *ci, const k_mer_hit *ai)
+{
+    ci->self_offset = ai->self_offset;
+    ci->offset = ai->offset;
+    ci->q_span = ai->cnt&(0xffu);
+    ci->cnt_norm = ai->cnt>>8;
+    ci->strand = ai->strand;
+}
+
+inline int32_t cal_bw_cached(const lchain_anchor_cache_t *ci, const k_mer_hit *aj, double bw_rate, int64_t sf_l, int64_t ot_l)
+{
+    int64_t sf_s = aj->self_offset, sf_e = ci->self_offset + 1;
+    int64_t ot_s = aj->offset, ot_e = ci->offset + 1;
+    int64_t sf_r = sf_l - sf_e, ot_r = ot_l - ot_e;
+    if(sf_s <= ot_s) sf_s = 0;
+    else sf_s -= ot_s;
+
+    if(sf_r <= ot_r) sf_e = sf_l;
+    else sf_e += ot_r;
+
+    return (sf_e - sf_s)*bw_rate;
+}
+
+inline int32_t comput_sc_ch_ec_cached(const lchain_anchor_cache_t *ci, const k_mer_hit *aj,
+double bw_rate, double chn_pen_gap, double chn_pen_skip, int64_t sl, int64_t ol)
+{
+    int32_t dq, dr, dd, dg, sc;
+    dq = ci->self_offset - (int64_t)(aj->self_offset);
+    if(dq <= 0) return INT32_MIN;
+    dr = ci->offset - (int64_t)(aj->offset);
+    if(dr <= 0) return INT32_MIN;
+    dd = dr > dq? dr - dq : dq - dr;
+    if((dd > 16) && (dd > cal_bw_cached(ci, aj, bw_rate, sl, ol))) return INT32_MIN;
+    dg = dr < dq? dr : dq;
+    sc = ci->q_span < dg? ci->q_span : dg;
+    sc = normal_w(sc, ci->cnt_norm);
+    if (dd || (dg > ci->q_span && dg > 0)) {
+        double lin_pen, a_pen;
+        lin_pen = (chn_pen_gap*(double)dd);
+        a_pen = ((double)(sc))*((((double)dd)/((double)dg))/bw_rate);
+        if(dd < 4) lin_pen = ((lin_pen > a_pen)?(a_pen):(lin_pen));
+        else lin_pen = ((lin_pen < a_pen)?(a_pen):(lin_pen));
+        lin_pen += (chn_pen_skip*(double)dg);
+        sc -= (int32_t)lin_pen;
+    }
+    return sc;
+}
+
+inline int32_t comput_sc_ch_ec_cached_dd(const lchain_anchor_cache_t *ci, const k_mer_hit *aj,
+double bw_rate, double chn_pen_gap, double chn_pen_skip, int64_t sl, int64_t ol, int64_t *dd_out)
+{
+    int32_t dq, dr, dd, dg, sc;
+    dq = ci->self_offset - (int64_t)(aj->self_offset);
+    if(dq <= 0) return INT32_MIN;
+    dr = ci->offset - (int64_t)(aj->offset);
+    if(dr <= 0) return INT32_MIN;
+    dd = dr > dq? dr - dq : dq - dr;
+    if((dd > 16) && (dd > cal_bw_cached(ci, aj, bw_rate, sl, ol))) return INT32_MIN;
+    dg = dr < dq? dr : dq;
+    sc = ci->q_span < dg? ci->q_span : dg;
+    sc = normal_w(sc, ci->cnt_norm);
+    if (dd || (dg > ci->q_span && dg > 0)) {
+        double lin_pen, a_pen;
+        lin_pen = (chn_pen_gap*(double)dd);
+        a_pen = ((double)(sc))*((((double)dd)/((double)dg))/bw_rate);
+        if(dd < 4) lin_pen = ((lin_pen > a_pen)?(a_pen):(lin_pen));
+        else lin_pen = ((lin_pen < a_pen)?(a_pen):(lin_pen));
+        lin_pen += (chn_pen_skip*(double)dg);
+        sc -= (int32_t)lin_pen;
+    }
+    (*dd_out) = dd;
+    return sc;
+}
+
 inline int32_t comput_sc_ch_ec_global(const k_mer_hit *ai, const k_mer_hit *aj, double bw_rate, double chn_pen_gap, double chn_pen_skip, int64_t sl, int64_t ol, uint8_t no_adj)
 {
     ///ai is the suffix of aj
@@ -2060,13 +2142,13 @@ uint64_t lchain_qdp_mcopy(Candidates_list *cl, int64_t a_idx, int64_t a_n, int64
     return cL;
 }
 
-void quick_ck_lchain(k_mer_hit* a, int64_t a_n, int64_t xl, int64_t yl, double chn_pen_gap, double chn_pen_skip, double bw_rate, 
+void quick_ck_lchain(k_mer_hit* a, int64_t a_n, int64_t xl, int64_t yl, double chn_pen_gap, double chn_pen_skip, double bw_rate,
 int64_t *p, int64_t *t, int32_t *f, int32_t *ii, int64_t *plus, int64_t *msc, int64_t *msc_i, int64_t *movl, int64_t *si, int64_t *ei)
 {
     if(a_n <= 0) return;
-    int64_t l, k, is_srt = 1, z; k_mer_hit *ai, *aj;
-    int64_t dq, dr, dd, dg, q_span, sc, csc, ddt; 
-    int64_t plus0, msc0, msc_i0, movl0; double lin_pen, a_pen;
+    int64_t l, k, is_srt = 1, z; k_mer_hit *aj;
+    int64_t dd, sc, csc, ddt;
+    int64_t plus0, msc0, msc_i0, movl0; lchain_anchor_cache_t ci;
 
     *plus = 0; *msc = *msc_i = INT32_MIN; *movl = INT32_MAX; *si = 0; *ei = a_n; 
 
@@ -2087,33 +2169,14 @@ int64_t *p, int64_t *t, int32_t *f, int32_t *ii, int64_t *plus, int64_t *msc, in
 
                 for (z = l + 1; z < k; z++) {
                     ///roughly same to comput_sc_ch(&a[z], &a[z-1])
-                    ai = &a[z]; aj = &a[z-1];
-                    dq = (int64_t)(ai->self_offset) - (int64_t)(aj->self_offset);
-                    if(dq <= 0) break;
-                    dr = (int64_t)(ai->offset) - (int64_t)(aj->offset);
-                    if(dr <= 0) break;
-                    dd = dr > dq? dr - dq : dq - dr;//gap
+                    set_lchain_anchor_cache(&ci, &(a[z])); aj = &a[z-1];
+                    sc = comput_sc_ch_ec_cached_dd(&ci, aj, bw_rate, chn_pen_gap, chn_pen_skip, xl, yl, &dd);
+                    if(sc == INT32_MIN) break;
                     // if(a_n && a[0].readID == 3125488) {
                     //     fprintf(stderr, "%ld,", dd);
                     // }
-                    if((dd > 16) && (dd > cal_bw(&(a[z]), &(a[z-1]), bw_rate, xl, yl))) break;
-                    dg = dr < dq? dr : dq;//len
-                    q_span = ai->cnt&(0xffu); 
-                    sc = q_span < dg? q_span : dg;
-                    sc = normal_w(sc, ((int32_t)(ai->cnt>>8)));
-                    if (dd || (dg > q_span && dg > 0)) {
-                        lin_pen = (chn_pen_gap*(double)dd);
-                        a_pen = ((double)(sc))*((((double)dd)/((double)dg))/bw_rate);
-                        ///for long gap
-                        // if(lin_pen > a_pen) lin_pen = a_pen;
-                        if(dd < 4) lin_pen = ((lin_pen > a_pen)?(a_pen):(lin_pen));
-                        else lin_pen = ((lin_pen < a_pen)?(a_pen):(lin_pen));
-                        lin_pen += (chn_pen_skip*(double)dg);
-                        sc -= (int32_t)lin_pen;
-                    }
-
                     sc += f[z-1]; csc = a[z].cnt&(0xffu); if(sc < csc) break;
-                    p[z] = z - 1; f[z] = sc; ddt += dd; 
+                    p[z] = z - 1; f[z] = sc; ddt += dd;
 
                     if(f[z] >= msc0) {msc0 = f[z]; msc_i0 = z;}///difference
                     if(f[z] < plus0) plus0 = f[z];
@@ -2158,8 +2221,9 @@ uint64_t lchain_qdp_mcopy_fast(Candidates_list *cl, int64_t a_idx, int64_t a_n, 
               int64_t khit_n)
 {
     if(a_n <= 0) return 0;
-    int64_t *p, *t, max_f, n_skip, st, max_j, end_j, sc, msc, msc_i, max_ii, ovl, movl, plus = 0, min_sc, ch_n, si, ei; 
+    int64_t *p, *t, max_f, n_skip, st, max_j, end_j, sc, msc, msc_i, max_ii, ovl, movl, plus = 0, min_sc, ch_n, si, ei;
     int32_t *f, max, tmp, *ii; int64_t i, k, j, cL = 0; k_mer_hit* a; k_mer_hit* des; k_mer_hit *swap; overlap_region *z;
+    lchain_anchor_cache_t ci;
     resize_Chain_Data(dp, a_n, NULL); ch_n = 1; // int64_t bw; bw = ((xl < yl)?xl:yl); bw *= bw_rate;
     t = dp->tmp; f = dp->score; p = dp->pre; ii = dp->occ;
     
@@ -2178,13 +2242,14 @@ uint64_t lchain_qdp_mcopy_fast(Candidates_list *cl, int64_t a_idx, int64_t a_n, 
     //     fprintf(stderr, "[M::%s::] si::%ld, ei::%ld, a_n::%ld\n", __func__, si, ei, a_n);
     // }
     for (i = st = si, max_ii = -1; i < ei; ++i) {
-        max_f = a[i].cnt&(0xffu); 
+        max_f = a[i].cnt&(0xffu);
         n_skip = 0; max_j = end_j = -1;
+        set_lchain_anchor_cache(&ci, &(a[i]));
         if ((i-st) > max_iter) st = i-max_iter;
         while (a[i].strand != a[st].strand) ++st;
 
         for (j = i - 1; j >= st; --j) {
-            sc = comput_sc_ch_ec(&a[i], &a[j], bw_rate, chn_pen_gap, chn_pen_skip, xl, yl);
+            sc = comput_sc_ch_ec_cached(&ci, &a[j], bw_rate, chn_pen_gap, chn_pen_skip, xl, yl);
             if (sc == INT32_MIN) continue;
             sc += f[j];
             if (sc > max_f) {
@@ -2208,7 +2273,7 @@ uint64_t lchain_qdp_mcopy_fast(Candidates_list *cl, int64_t a_idx, int64_t a_n, 
         }
 
         if ((max_ii >= 0) && (max_ii < end_j) && (a[i].strand == a[max_ii].strand)) {///just have a try with a[i]<->a[max_ii]
-            tmp = comput_sc_ch_ec(&a[i], &a[max_ii], bw_rate, chn_pen_gap, chn_pen_skip, xl, yl);
+            tmp = comput_sc_ch_ec_cached(&ci, &a[max_ii], bw_rate, chn_pen_gap, chn_pen_skip, xl, yl);
             if (tmp != INT32_MIN && max_f < tmp + f[max_ii])
                 max_f = tmp + f[max_ii], max_j = max_ii;
         }

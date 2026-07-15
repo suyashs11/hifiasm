@@ -22,6 +22,186 @@ KRADIX_SORT_INIT(ha_an3, anchor1_t, an_key3, 4)
 #define generic_key(x) (x)
 KRADIX_SORT_INIT(anc64, uint64_t, generic_key, 8)
 
+static inline int anchor_is_sorted_srt(const anchor1_t *a, const anchor1_t *e)
+{
+	if(e - a <= 1) return 1;
+	uint64_t last = a->srt; ++a;
+	for (; a < e; ++a) {
+		if(a->srt < last) return 0;
+		last = a->srt;
+	}
+	return 1;
+}
+
+static inline int anchor_is_sorted_other_off(const anchor1_t *a, const anchor1_t *e)
+{
+	if(e - a <= 1) return 1;
+	uint32_t last = a->other_off; ++a;
+	for (; a < e; ++a) {
+		if(a->other_off < last) return 0;
+		last = a->other_off;
+	}
+	return 1;
+}
+
+static inline void insertion_sort_ha_an1_srt(anchor1_t *beg, anchor1_t *end)
+{
+	anchor1_t *i, *j, x;
+	for (i = beg + 1; i < end; ++i) {
+		if(i->srt >= (i - 1)->srt) continue;
+		x = *i;
+		for (j = i; j > beg && x.srt < (j - 1)->srt; --j) {
+			*j = *(j - 1);
+		}
+		*j = x;
+	}
+}
+
+static inline void insertion_sort_ha_an3_other_off(anchor1_t *beg, anchor1_t *end)
+{
+	anchor1_t *i, *j, x;
+	for (i = beg + 1; i < end; ++i) {
+		if(i->other_off >= (i - 1)->other_off) continue;
+		x = *i;
+		for (j = i; j > beg && x.other_off < (j - 1)->other_off; --j) {
+			*j = *(j - 1);
+		}
+		*j = x;
+	}
+}
+
+static inline int anchor_is_clearly_unsorted_srt(const anchor1_t *a, const anchor1_t *e)
+{
+	int64_t n = e - a, i, step;
+	if(n <= 1) return 0;
+	if(a[1].srt < a[0].srt) return 1;
+	if(n <= 64) {
+		for (i = 2; i < n; ++i) {
+			if(a[i].srt < a[i-1].srt) return 1;
+		}
+		return 0;
+	}
+	for (i = 2; i < 16; ++i) {
+		if(a[i].srt < a[i-1].srt) return 1;
+	}
+	for (i = n - 15; i < n; ++i) {
+		if(a[i].srt < a[i-1].srt) return 1;
+	}
+	step = n >> 5;
+	if(step < 16) step = 16;
+	for (i = step; i < n; i += step) {
+		if(a[i].srt < a[i-1].srt) return 1;
+	}
+	return 0;
+}
+
+static inline void radix_sort_ha_an1_lsd(anchor1_t *beg, anchor1_t *end, anchor1_t *tmp)
+{
+	uint64_t n = end - beg, i;
+	anchor1_t *src = beg, *dst = tmp, *swp;
+	uint64_t vary = 0, base_key;
+	uint32_t cnt[256], pos[256], c, sum;
+	uint8_t active_shift[8], active_n = 0;
+	int pass, shift, nonzero;
+	if(n <= 1) return;
+	base_key = beg[0].srt;
+	for (i = 1; i < n; ++i) vary |= beg[i].srt ^ base_key;
+	for (pass = 0, shift = 0; pass < 8; ++pass, shift += 8) {
+		if(((vary >> shift) & 0xffu) != 0) active_shift[active_n++] = (uint8_t)shift;
+	}
+	if(active_n >= 4) {
+		uint32_t cnt_all[8][256];
+		memset(cnt_all, 0, sizeof(cnt_all));
+		for (i = 0; i < n; ++i) {
+			uint64_t z = beg[i].srt;
+			for (pass = 0; pass < active_n; ++pass) {
+				cnt_all[pass][(z >> active_shift[pass]) & 0xffu]++;
+			}
+		}
+		for (pass = 0; pass < active_n; ++pass) {
+			uint32_t *cntp = cnt_all[pass];
+			shift = active_shift[pass];
+			sum = 0; nonzero = 0;
+			for (c = 0; c < 256; ++c) {
+				nonzero += (cntp[c] != 0);
+				pos[c] = sum; sum += cntp[c];
+			}
+			if(nonzero <= 1) continue;
+			for (i = 0; i < n; ++i) {
+				dst[pos[(src[i].srt >> shift) & 0xffu]++] = src[i];
+			}
+			swp = src; src = dst; dst = swp;
+		}
+		if(src != beg) memcpy(beg, src, n * sizeof((*beg)));
+		return;
+	}
+	for (pass = 0; pass < active_n; ++pass) {
+		shift = active_shift[pass];
+		memset(cnt, 0, sizeof(cnt));
+		for (i = 0; i < n; ++i) {
+			cnt[(src[i].srt >> shift) & 0xffu]++;
+		}
+		sum = 0; nonzero = 0;
+		for (c = 0; c < 256; ++c) {
+			nonzero += (cnt[c] != 0);
+			pos[c] = sum; sum += cnt[c];
+		}
+		if(nonzero <= 1) continue;
+		for (i = 0; i < n; ++i) {
+			dst[pos[(src[i].srt >> shift) & 0xffu]++] = src[i];
+		}
+		swp = src; src = dst; dst = swp;
+	}
+	if(src != beg) memcpy(beg, src, n * sizeof((*beg)));
+}
+
+static inline int resize_anchor_sort_tmp(anchor1_t **tmp, uint64_t *m, uint64_t n)
+{
+	anchor1_t *p;
+	if(n <= (*m)) return 1;
+	p = (anchor1_t*)realloc((*tmp), n * sizeof((*p)));
+	if(!p) return 0;
+	(*tmp) = p; (*m) = n;
+	return 1;
+}
+
+static inline void radix_sort_ha_an1_checked(anchor1_t *beg, anchor1_t *end)
+{
+	uint64_t n = end - beg;
+	if(n <= 1) return;
+	if(!anchor_is_clearly_unsorted_srt(beg, end) && anchor_is_sorted_srt(beg, end)) return;
+	if(n <= 64) {
+		insertion_sort_ha_an1_srt(beg, end);
+		return;
+	}
+	radix_sort_ha_an1(beg, end);
+}
+
+static inline void radix_sort_ha_an1_checked_tmp(anchor1_t *beg, anchor1_t *end, anchor1_t **tmp, uint64_t *m_tmp)
+{
+	uint64_t n = end - beg;
+	if(n <= 1) return;
+	if(!anchor_is_clearly_unsorted_srt(beg, end) && anchor_is_sorted_srt(beg, end)) return;
+	if(n <= 64) {
+		insertion_sort_ha_an1_srt(beg, end);
+	} else if(n >= 128 && tmp && m_tmp && resize_anchor_sort_tmp(tmp, m_tmp, n)) {
+		radix_sort_ha_an1_lsd(beg, end, *tmp);
+	} else {
+		radix_sort_ha_an1(beg, end);
+	}
+}
+
+static inline void radix_sort_ha_an3_checked(anchor1_t *beg, anchor1_t *end)
+{
+	uint64_t n = end - beg;
+	if(n <= 1 || anchor_is_sorted_other_off(beg, end)) return;
+	if(n <= 64) {
+		insertion_sort_ha_an3_other_off(beg, end);
+		return;
+	}
+	radix_sort_ha_an3(beg, end);
+}
+
 #define oreg_xs_lt(a, b) (((uint64_t)(a).x_pos_s<<32|(a).x_pos_e) < ((uint64_t)(b).x_pos_s<<32|(b).x_pos_e))
 KSORT_INIT(or_xs, overlap_region, oreg_xs_lt)
 
@@ -53,6 +233,8 @@ struct ha_abuf_s {
 	ha_mz1_v mz;
 	seed1_t *seed;
 	anchor1_t *a;
+	anchor1_t *sort_tmp;
+	uint64_t sort_tmp_m;
 };
 
 struct ha_abufl_s {
@@ -61,16 +243,18 @@ struct ha_abufl_s {
 	ha_mzl_v mz;
 	seedl_t *seed;
 	anchor1_t *a;
+	anchor1_t *sort_tmp;
+	uint64_t sort_tmp_m;
 };
 
 #define HA_ABUF_INIT(HType, MZType, SDType, sf) \
 HType *sf##_init_buf(void *km){HType *b = NULL; KCALLOC((km), b, 1); return b;}\
 HType *sf##_init(void){return (HType*)calloc(1, sizeof(HType));}\
-void sf##_free_buf(void *km, HType *ab, int is_z){if(ab){kfree(km, ab->seed); kfree(km, ab->a); kfree(km, ab->mz.a); if((is_z)){memset(ab, 0, sizeof(*ab));}}}\
-void sf##_destroy_buf(void *km, HType *ab){if(ab){kfree(km, ab->seed); kfree(km, ab->a); kfree(km, ab->mz.a); kfree(km, ab);}}\
-void sf##_destroy(HType *ab){if(ab){free(ab->seed); free(ab->a); free(ab->mz.a); free(ab);}}\
+void sf##_free_buf(void *km, HType *ab, int is_z){if(ab){kfree(km, ab->seed); kfree(km, ab->a); kfree(km, ab->mz.a); kfree(km, ab->sort_tmp); if((is_z)){memset(ab, 0, sizeof(*ab));}}}\
+void sf##_destroy_buf(void *km, HType *ab){if(ab){kfree(km, ab->seed); kfree(km, ab->a); kfree(km, ab->mz.a); kfree(km, ab->sort_tmp); kfree(km, ab);}}\
+void sf##_destroy(HType *ab){if(ab){free(ab->seed); free(ab->a); free(ab->mz.a); free(ab->sort_tmp); free(ab);}}\
 uint64_t sf##_mem(const HType *ab){\
-	return ab->m_a * sizeof(anchor1_t) + ab->mz.m * (sizeof(MZType) + sizeof(SDType)) + sizeof(HType);\
+	return (ab->m_a + ab->sort_tmp_m) * sizeof(anchor1_t) + ab->mz.m * (sizeof(MZType) + sizeof(SDType)) + sizeof(HType);\
 }
 
 HA_ABUF_INIT(ha_abuf_s, ha_mz1_t, seed1_t, ha_abuf)
@@ -88,9 +272,18 @@ void cp_anchor1_t_v(anchor1_t_v *z, ha_abuf_t *p, uint8_t p2z)
 void srt_radix_sort_ha_an1(anchor1_t *a, uint64_t a_n, uint8_t is_other_offset)
 {
 	if(!is_other_offset) {
-		radix_sort_ha_an1(a, a + a_n);
+		if(a_n >= 128) {
+			if(!anchor_is_clearly_unsorted_srt(a, a + a_n) && anchor_is_sorted_srt(a, a + a_n)) return;
+			anchor1_t *tmp = (anchor1_t*)malloc(a_n * sizeof((*tmp)));
+			if(tmp) {
+				radix_sort_ha_an1_lsd(a, a + a_n, tmp);
+				free(tmp);
+				return;
+			}
+		}
+		radix_sort_ha_an1_checked(a, a + a_n);
 	} else {
-		radix_sort_ha_an3(a, a + a_n);
+		radix_sort_ha_an3_checked(a, a + a_n);
 	}
 }
 
@@ -152,7 +345,7 @@ void ha_get_new_candidates(ha_abuf_t *ab, int64_t rid, UC_Read *ucr, overlap_reg
 	}
 
 	// sort anchors
-	radix_sort_ha_an1(ab->a, ab->a + ab->n_a);
+	radix_sort_ha_an1_checked_tmp(ab->a, ab->a + ab->n_a, &ab->sort_tmp, &ab->sort_tmp_m);
 	for (k = 1, l = 0; k <= ab->n_a; ++k) {
 		if (k == ab->n_a || ab->a[k].srt != ab->a[l].srt) {
 			if (k - l > 1)
@@ -283,7 +476,7 @@ void ha_get_new_ul_candidates(ha_abufl_t *ab, int64_t rid, char* rs, int64_t rl,
 	}
 	
 	// sort anchors
-	radix_sort_ha_an1(ab->a, ab->a + ab->n_a);
+	radix_sort_ha_an1_checked_tmp(ab->a, ab->a + ab->n_a, &ab->sort_tmp, &ab->sort_tmp_m);
 	for (k = 1, l = 0; k <= ab->n_a; ++k) {
 		if (k == ab->n_a || ab->a[k].srt != ab->a[l].srt) {
 			if (k - l > 1)
@@ -478,7 +671,7 @@ void ha_get_inter_candidates(ha_abufl_t *ab, uint64_t id, char* r, uint64_t rlen
 	}
 
 	// sort anchors
-	radix_sort_ha_an1(ab->a, ab->a + ab->n_a);
+	radix_sort_ha_an1_checked_tmp(ab->a, ab->a + ab->n_a, &ab->sort_tmp, &ab->sort_tmp_m);
 	for (k = 1, l = 0; k <= ab->n_a; ++k) {
 		if (k == ab->n_a || ab->a[k].srt != ab->a[l].srt) {
 			if (k - l > 1)
@@ -597,7 +790,7 @@ kvec_t_u64_warp* chain_idx, void *ha_flt_tab, ha_pt_t *ha_idx, overlap_region* f
     }
 
     // sort anchors
-    radix_sort_ha_an1(ab->a, ab->a + ab->n_a);
+    radix_sort_ha_an1_checked_tmp(ab->a, ab->a + ab->n_a, &ab->sort_tmp, &ab->sort_tmp_m);
     for (k = 1, l = 0; k <= ab->n_a; ++k) {
         if (k == ab->n_a || ab->a[k].srt != ab->a[l].srt) {
             if (k - l > 1)
@@ -863,7 +1056,7 @@ void *ha_flt_tab, ha_pt_t *ha_idx, kvec_t_u64_warp* dbg_ct, st_mt_t *sp, uint32_
 		}
 	}
 
-	radix_sort_ha_an1(ab->a, ab->a + ab->n_a);
+	radix_sort_ha_an1_checked_tmp(ab->a, ab->a + ab->n_a, &ab->sort_tmp, &ab->sort_tmp_m);
 	for (k = 1, l = 0; k <= ab->n_a; ++k) {
 		if (k == ab->n_a || ab->a[k].srt != ab->a[l].srt) {
 			if (k - l > 1)
@@ -899,8 +1092,72 @@ void *ha_flt_tab, ha_pt_t *ha_idx, kvec_t_u64_warp* dbg_ct, st_mt_t *sp, uint32_
 }
 
 
-void minimizers_qgen(ha_abufl_t *ab, char* rs, int64_t rl, uint64_t mz_w, uint64_t mz_k, Candidates_list *cl, kvec_t_u8_warp* k_flag, 
-void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, const ul_idx_t *udb, kvec_t_u64_warp* dbg_ct, st_mt_t *sp, uint32_t *high_occ, 
+inline uint32_t ha_anchor_occ_weight(uint32_t occ, uint64_t max_cnt, uint64_t min_cnt)
+{
+	uint32_t cnt;
+	if((occ < max_cnt) && (occ > min_cnt)){
+		cnt = 1;
+	} else if(occ <= min_cnt) {
+		cnt = 2;
+	} else{
+		cnt = 1 + ((occ + (max_cnt<<1) - 1)/(max_cnt<<1));
+		cnt = pow(cnt, 1.1);
+	}
+	if(cnt > ((uint32_t)(0xffffffu))) cnt = 0xffffffu;
+	return cnt;
+}
+
+inline void ha_set_hit_from_anchor(k_mer_hit *p, const anchor1_t *a, uint64_t tl, uint64_t max_cnt, uint64_t min_cnt)
+{
+	uint32_t occ = a->cnt>>8;
+	p->readID = a->srt>>33;
+	p->strand = (a->srt>>32)&1;
+	if(!(p->strand)) {
+		p->offset = a->other_off;
+	} else {
+		p->offset = ((uint32_t)-1)-a->other_off;
+		p->offset = tl-p->offset;
+	}
+	p->self_offset = a->self_off;
+	p->cnt = ha_anchor_occ_weight(occ, max_cnt, min_cnt);
+	p->cnt <<= 8; p->cnt |= (((uint32_t)(0xffu))&(a->cnt));
+}
+
+inline uint32_t ha_pack_weighted_anchor_cnt(uint32_t occ, uint32_t span, uint64_t max_cnt, uint64_t min_cnt)
+{
+	uint32_t cnt = ha_anchor_occ_weight(occ, max_cnt, min_cnt);
+	cnt <<= 8;
+	cnt |= ((span <= ((uint32_t)(0xffu)))?span:((uint32_t)(0xffu)));
+	return cnt;
+}
+
+inline void ha_set_hit_from_weighted_anchor(k_mer_hit *p, const anchor1_t *a, uint64_t tl)
+{
+	p->readID = a->srt>>33;
+	p->strand = (a->srt>>32)&1;
+	if(!(p->strand)) {
+		p->offset = a->other_off;
+	} else {
+		p->offset = ((uint32_t)-1)-a->other_off;
+		p->offset = tl-p->offset;
+	}
+	p->self_offset = a->self_off;
+	p->cnt = a->cnt;
+}
+
+inline void ha_set_direct_hit_from_anchor(k_mer_hit *p, const anchor1_t *a, uint32_t rid, uint8_t strand, uint64_t max_cnt, uint64_t min_cnt)
+{
+	uint32_t occ = a->cnt>>8;
+	p->readID = rid;
+	p->strand = strand;
+	p->offset = a->other_off;
+	p->self_offset = a->self_off;
+	p->cnt = ha_anchor_occ_weight(occ, max_cnt, min_cnt);
+	p->cnt <<= 8; p->cnt |= (((uint32_t)(0xffu))&(a->cnt));
+}
+
+void minimizers_qgen(ha_abufl_t *ab, char* rs, int64_t rl, uint64_t mz_w, uint64_t mz_k, Candidates_list *cl, kvec_t_u8_warp* k_flag,
+void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, const ul_idx_t *udb, kvec_t_u64_warp* dbg_ct, st_mt_t *sp, uint32_t *high_occ,
 uint32_t *low_occ)
 {
 	// fprintf(stderr, "+[M::%s]\n", __func__);
@@ -957,36 +1214,17 @@ uint32_t *low_occ)
 		REALLOC(cl->list, cl->size);
 	}
 
-	k_mer_hit *p; uint64_t tid = (uint64_t)-1, tl = (uint64_t)-1;
-	radix_sort_ha_an1(ab->a, ab->a + ab->n_a);
+	uint64_t tid = (uint64_t)-1, tl = (uint64_t)-1;
+	radix_sort_ha_an1_checked_tmp(ab->a, ab->a + ab->n_a, &ab->sort_tmp, &ab->sort_tmp_m);
 	for (k = 1, l = 0; k <= ab->n_a; ++k) {
 		if (k == ab->n_a || ab->a[k].srt != ab->a[l].srt) {
-			if (k-l>1) radix_sort_ha_an3(ab->a+l, ab->a+k);
+			if (k-l>1) radix_sort_ha_an3_checked(ab->a+l, ab->a+k);
 			if((ab->a[l].srt>>33)!=tid) {
 				tid = ab->a[l].srt>>33;
 				tl = rdb?Get_READ_LENGTH((*rdb), tid):udb->ug->u.a[tid].len;
-			} 
+			}
 			for (i = l; i < k; i++) {
-				p = &cl->list[i];
-				p->readID = ab->a[i].srt>>33;
-				p->strand = (ab->a[i].srt>>32)&1;
-				if(!(p->strand)) {
-					p->offset = ab->a[i].other_off;
-				} else {
-					p->offset = ((uint32_t)-1)-ab->a[i].other_off;
-					p->offset = tl-p->offset;
-				}
-				p->self_offset = ab->a[i].self_off;
-				if(((ab->a[i].cnt>>8) < max_cnt) && ((ab->a[i].cnt>>8) > min_cnt)){
-					p->cnt = 1;
-				} else if((ab->a[i].cnt>>8) <= min_cnt) {
-					p->cnt = 2;
-				} else{
-					p->cnt = 1 + (((ab->a[i].cnt>>8) + (max_cnt<<1) - 1)/(max_cnt<<1));
-					p->cnt = pow(p->cnt, 1.1);
-				}
-				if(p->cnt > ((uint32_t)(0xffffffu))) p->cnt = 0xffffffu;
-				p->cnt <<= 8; p->cnt |= (((uint32_t)(0xffu))&(ab->a[i].cnt));
+				ha_set_hit_from_anchor(&(cl->list[i]), &(ab->a[i]), tl, max_cnt, min_cnt);
 			}
 			l = k;
 		}
@@ -1033,6 +1271,7 @@ void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, kvec_t_u64_warp* dbg_ct, st_m
 	for (i = 0, k = 0; i < ab->mz.n; ++i) {
 		///z is one of the minimizer
 		z = &ab->mz.a[i]; s = &ab->seed[i];
+		uint32_t packed_cnt = ha_pack_weighted_anchor_cnt(s->n, z->span, max_cnt, min_cnt);
 		for (j = 0; j < s->n; ++j) {
 			const ha_idxpos_t *y = &s->a[j];
 			if((flt_chh) && (y->rid < ti_cut)) continue;///ONT
@@ -1041,8 +1280,7 @@ void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, kvec_t_u64_warp* dbg_ct, st_m
 			an->other_off = rev?((uint32_t)-1)-1-(y->pos+1-y->span):y->pos;
 			an->self_off = z->pos;
 			///an->cnt: cnt<<8|span
-			an->cnt = s->n; if(an->cnt > ((uint32_t)(0xffffffu))) an->cnt = 0xffffffu;
-			an->cnt <<= 8; an->cnt |= ((z->span <= ((uint32_t)(0xffu)))?z->span:((uint32_t)(0xffu)));
+			an->cnt = packed_cnt;
 			an->srt = (uint64_t)y->rid<<33 | (uint64_t)rev<<32 | an->self_off;
 		}
 	}
@@ -1054,11 +1292,11 @@ void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, kvec_t_u64_warp* dbg_ct, st_m
 		REALLOC(cl->list, cl->size);
 	}
 
-	k_mer_hit *p; uint64_t tid = (uint64_t)-1, tl = (uint64_t)-1, tcut_n = 0;
-	radix_sort_ha_an1(ab->a, ab->a + ab->n_a);
+	uint64_t tid = (uint64_t)-1, tl = (uint64_t)-1, tcut_n = 0;
+	radix_sort_ha_an1_checked_tmp(ab->a, ab->a + ab->n_a, &ab->sort_tmp, &ab->sort_tmp_m);
 	for (k = 1, l = 0; k <= ab->n_a; ++k) {
 		if (k == ab->n_a || ab->a[k].srt != ab->a[l].srt) {
-			if (k-l>1) radix_sort_ha_an3(ab->a+l, ab->a+k);
+			if (k-l>1) radix_sort_ha_an3_checked(ab->a+l, ab->a+k);
 			if((ab->a[l].srt>>33)!=tid) {
 				tid = ab->a[l].srt>>33; 
 				tl = Get_READ_LENGTH((*rdb), tid);
@@ -1066,26 +1304,7 @@ void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, kvec_t_u64_warp* dbg_ct, st_m
 			}
 			if(tid < ti_cut) tcut_n = k;
 			for (i = l; i < k; i++) {
-				p = &cl->list[i];
-				p->readID = ab->a[i].srt>>33;
-				p->strand = (ab->a[i].srt>>32)&1;
-				if(!(p->strand)) {
-					p->offset = ab->a[i].other_off;
-				} else {
-					p->offset = ((uint32_t)-1)-ab->a[i].other_off;
-					p->offset = tl-p->offset;
-				}
-				p->self_offset = ab->a[i].self_off;
-				if(((ab->a[i].cnt>>8) < max_cnt) && ((ab->a[i].cnt>>8) > min_cnt)){
-					p->cnt = 1;
-				} else if((ab->a[i].cnt>>8) <= min_cnt) {
-					p->cnt = 2;
-				} else{
-					p->cnt = 1 + (((ab->a[i].cnt>>8) + (max_cnt<<1) - 1)/(max_cnt<<1));
-					p->cnt = pow(p->cnt, 1.1);
-				}
-				if(p->cnt > ((uint32_t)(0xffffffu))) p->cnt = 0xffffffu;
-				p->cnt <<= 8; p->cnt |= (((uint32_t)(0xffu))&(ab->a[i].cnt));
+				ha_set_hit_from_weighted_anchor(&(cl->list[i]), &(ab->a[i]), tl);
 			}
 			l = k;
 		}
@@ -1133,6 +1352,7 @@ void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, kvec_t_u64_warp* dbg_ct, st_m
 	for (i = 0, k = 0; i < ab->mz.n; ++i) {
 		///z is one of the minimizer
 		z = &ab->mz.a[i]; s = &ab->seed[i];
+		uint32_t packed_cnt = ha_pack_weighted_anchor_cnt(s->n, z->span, max_cnt, min_cnt);
 		for (j = 0; j < s->n; ++j) {
 			const ha_idxpos_t *y = &s->a[j];
 			anchor1_t *an = &ab->a[k++];
@@ -1140,8 +1360,7 @@ void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, kvec_t_u64_warp* dbg_ct, st_m
 			an->other_off = rev?((uint32_t)-1)-1-(y->pos+1-y->span):y->pos;
 			an->self_off = z->pos;
 			///an->cnt: cnt<<8|span
-			an->cnt = s->n; if(an->cnt > ((uint32_t)(0xffffffu))) an->cnt = 0xffffffu;
-			an->cnt <<= 8; an->cnt |= ((z->span <= ((uint32_t)(0xffu)))?z->span:((uint32_t)(0xffu)));
+			an->cnt = packed_cnt;
 			an->srt = (uint64_t)y->rid<<33 | (uint64_t)rev<<32 | an->self_off;
 		}
 	}
@@ -1152,37 +1371,18 @@ void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, kvec_t_u64_warp* dbg_ct, st_m
 		REALLOC(cl->list, cl->size);
 	}
 
-	k_mer_hit *p; uint64_t tid = (uint64_t)-1, tl = (uint64_t)-1;
-	radix_sort_ha_an1(ab->a, ab->a + ab->n_a);
+	uint64_t tid = (uint64_t)-1, tl = (uint64_t)-1;
+	radix_sort_ha_an1_checked_tmp(ab->a, ab->a + ab->n_a, &ab->sort_tmp, &ab->sort_tmp_m);
 	for (k = 1, l = 0; k <= ab->n_a; ++k) {
 		if (k == ab->n_a || ab->a[k].srt != ab->a[l].srt) {
-			if (k-l>1) radix_sort_ha_an3(ab->a+l, ab->a+k);
+			if (k-l>1) radix_sort_ha_an3_checked(ab->a+l, ab->a+k);
 			if((ab->a[l].srt>>33)!=tid) {
-				tid = ab->a[l].srt>>33; 
+				tid = ab->a[l].srt>>33;
 				tl = Get_READ_LENGTH((*rdb), tid);
 				// tl = rdb?Get_READ_LENGTH((*rdb), tid):udb->ug->u.a[tid].len;
-			} 
+			}
 			for (i = l; i < k; i++) {
-				p = &cl->list[i];
-				p->readID = ab->a[i].srt>>33;
-				p->strand = (ab->a[i].srt>>32)&1;
-				if(!(p->strand)) {
-					p->offset = ab->a[i].other_off;
-				} else {
-					p->offset = ((uint32_t)-1)-ab->a[i].other_off;
-					p->offset = tl-p->offset;
-				}
-				p->self_offset = ab->a[i].self_off;
-				if(((ab->a[i].cnt>>8) < max_cnt) && ((ab->a[i].cnt>>8) > min_cnt)){
-					p->cnt = 1;
-				} else if((ab->a[i].cnt>>8) <= min_cnt) {
-					p->cnt = 2;
-				} else{
-					p->cnt = 1 + (((ab->a[i].cnt>>8) + (max_cnt<<1) - 1)/(max_cnt<<1));
-					p->cnt = pow(p->cnt, 1.1);
-				}
-				if(p->cnt > ((uint32_t)(0xffffffu))) p->cnt = 0xffffffu;
-				p->cnt <<= 8; p->cnt |= (((uint32_t)(0xffu))&(ab->a[i].cnt));
+				ha_set_hit_from_weighted_anchor(&(cl->list[i]), &(ab->a[i]), tl);
 			}
 			l = k;
 		}
@@ -1272,24 +1472,10 @@ uint64_t lchain_qgen_mcopy_fast_re0(ha_abuf_t *ab, ha_pt_t *ha_idx, ha_mz1_t *ra
 		REALLOC(cl->list, cl->size);
 	}
 
-	radix_sort_ha_an1(ab->a, ab->a + ab->n_a);
+	radix_sort_ha_an1_checked_tmp(ab->a, ab->a + ab->n_a, &ab->sort_tmp, &ab->sort_tmp_m);
 	for (i = 0; i < ab->n_a; i++) {
 		p = &cl->list[cl->length++];
-		p->readID = qid;
-		p->strand = 0;
-		p->offset = ab->a[i].other_off;
-		p->self_offset = ab->a[i].self_off;
-
-		if(((ab->a[i].cnt>>8) < max_cnt) && ((ab->a[i].cnt>>8) > min_cnt)){
-			p->cnt = 1;
-		} else if((ab->a[i].cnt>>8) <= min_cnt) {
-			p->cnt = 2;
-		} else{
-			p->cnt = 1 + (((ab->a[i].cnt>>8) + (max_cnt<<1) - 1)/(max_cnt<<1));
-			p->cnt = pow(p->cnt, 1.1);
-		}
-		if(p->cnt > ((uint32_t)(0xffffffu))) p->cnt = 0xffffffu;
-		p->cnt <<= 8; p->cnt |= (((uint32_t)(0xffu))&(ab->a[i].cnt));
+		ha_set_direct_hit_from_anchor(p, &(ab->a[i]), qid, 0, max_cnt, min_cnt);
 	}
 	// cl->length = ab->n_a;
 	return ab->n_a;
@@ -1395,7 +1581,7 @@ void gen_pair_chain(ha_abufl_t *ab, uint64_t rid, st_mt_t *tid, uint64_t tid_n, 
 		}
 	}
 	assert(k == ab->n_a);
-	radix_sort_ha_an1(ab->a + ab->n_a - tn, ab->a + ab->n_a); kn = 0;
+	radix_sort_ha_an1_checked_tmp(ab->a + ab->n_a - tn, ab->a + ab->n_a, &ab->sort_tmp, &ab->sort_tmp_m); kn = 0;
 	for (k = ab->n_a - tn + 1, l = ab->n_a - tn; k <= ab->n_a; ++k) {
 		if (k == ab->n_a || (ab->a[k].srt>>32) != (ab->a[l].srt>>32)) {
 			for (; kn < tid_n && tid->a[kn] < (ab->a[l].srt>>32); kn++);
@@ -1497,7 +1683,7 @@ uint32_t *low_occ, ha_mzl_t *in, uint64_t in_n, ha_mzl_t *idx, int64_t idx_n, ui
 		if(sp->n > 1) radix_sort_anc64(sp->a, sp->a + sp->n);
 	}
 
-	radix_sort_ha_an1(ab->a, ab->a + ab->n_a); kn = 0;
+	radix_sort_ha_an1_checked_tmp(ab->a, ab->a + ab->n_a, &ab->sort_tmp, &ab->sort_tmp_m); kn = 0;
 	for (k = 1, l = n = 0, spn = sp->n; k <= ab->n_a; ++k) {
 		if (k == ab->n_a || (ab->a[k].srt>>32) != (ab->a[l].srt>>32)) {
 			if(k - l >= chain_cutoff) {
@@ -1531,7 +1717,7 @@ uint32_t *low_occ, ha_mzl_t *in, uint64_t in_n, ha_mzl_t *idx, int64_t idx_n, ui
     uint64_t tid = (uint64_t)-1, tl = (uint64_t)-1;
     for (k = 1, l = 0; k <= ab->n_a; ++k) {
         if (k == ab->n_a || ab->a[k].srt != ab->a[l].srt) {
-            if (k-l>1) radix_sort_ha_an3(ab->a+l, ab->a+k);
+            if (k-l>1) radix_sort_ha_an3_checked(ab->a+l, ab->a+k);
             if((ab->a[l].srt>>33)!=tid) {
                 tid = ab->a[l].srt>>33;
                 tl = rdb?Get_READ_LENGTH((*rdb), tid):udb->ug->u.a[tid].len;
@@ -3591,7 +3777,7 @@ void h_ec_lchain_re_gen(ha_abuf_t *ab, uint32_t rid, char* rs, uint64_t rl, uint
 	// char dbg[256]; uint64_t rpos, rspan, thash;
 	// char dbg[768];
 	k_mer_hit *p; uint64_t tid = (uint64_t)-1, tl = (uint64_t)-1, trev, tspan, ol, zn, olst_n; int64_t ok, nk, ck, str_s, str_e;
-    radix_sort_ha_an1(ab->a, ab->a + ab->n_a);
+    radix_sort_ha_an1_checked_tmp(ab->a, ab->a + ab->n_a, &ab->sort_tmp, &ab->sort_tmp_m);
     for (k = 1, l = ol = n = zn = 0; k <= ab->n_a; ++k) {
         if (k == ab->n_a || (ab->a[k].srt>>32) != (ab->a[l].srt>>32)) {
 			for (; (ol < oidx->n) && ((oidx->a[ol]>>32) < (ab->a[l].srt>>32)); ol++);
@@ -3625,24 +3811,11 @@ void h_ec_lchain_re_gen(ha_abuf_t *ab, uint32_t rid, char* rs, uint64_t rl, uint
 
 					m++;
 				}
-				if(m > 1) radix_sort_ha_an1(ab->a, ab->a + m);
-				for (i = 0, n0 = n; i < m; i++) {
-					p = &cl->list[n++];
-					p->readID = tid;
-                	p->strand = trev;
-                    p->offset = ab->a[i].other_off;
-                	p->self_offset = ab->a[i].self_off;
-					if(((ab->a[i].cnt>>8) < max_cnt) && ((ab->a[i].cnt>>8) > min_cnt)){
-						p->cnt = 1;
-					} else if((ab->a[i].cnt>>8) <= min_cnt) {
-						p->cnt = 2;
-					} else{
-						p->cnt = 1 + (((ab->a[i].cnt>>8) + (max_cnt<<1) - 1)/(max_cnt<<1));
-						p->cnt = pow(p->cnt, 1.1);
+					if(m > 1) radix_sort_ha_an1_checked_tmp(ab->a, ab->a + m, &ab->sort_tmp, &ab->sort_tmp_m);
+					for (i = 0, n0 = n; i < m; i++) {
+						p = &cl->list[n++];
+						ha_set_direct_hit_from_anchor(p, &(ab->a[i]), tid, trev, max_cnt, min_cnt);
 					}
-					if(p->cnt > ((uint32_t)(0xffffffu))) p->cnt = 0xffffffu;
-					p->cnt <<= 8; p->cnt |= (((uint32_t)(0xffu))&(ab->a[i].cnt));
-				}
 
 				// if(rid == 3196 && tid == 3199) fprintf(stderr, "[M::%s]\ttid::%lu\ttrev::%lu\told::%lu\tnew::%lu\n", __func__, tid, trev, k - l, m);
 
@@ -3750,7 +3923,7 @@ void h_ec_lchain_re_gen3(ha_abuf_t *ab, uint32_t rid, char* rs, uint64_t rl, uin
 	// char dbg[256]; uint64_t rpos, rspan, thash;
 	// char dbg[768]; uint64_t rpos, rspan, thash;
 	k_mer_hit *p; uint64_t tid = (uint64_t)-1, tl = (uint64_t)-1, trev, tspan, ol, zn, olst_n, sk, sv; int64_t ok, nk, ck, str_s, str_e;
-    radix_sort_ha_an1(ab->a, ab->a + ab->n_a);
+    radix_sort_ha_an1_checked_tmp(ab->a, ab->a + ab->n_a, &ab->sort_tmp, &ab->sort_tmp_m);
     for (k = 1, l = ol = n = zn = 0; k <= ab->n_a; ++k) {
         if (k == ab->n_a || (ab->a[k].srt>>32) != (ab->a[l].srt>>32)) {
 			
@@ -3797,24 +3970,11 @@ void h_ec_lchain_re_gen3(ha_abuf_t *ab, uint32_t rid, char* rs, uint64_t rl, uin
 
 						m++;
 					}
-					if(m > 1) radix_sort_ha_an1(ab->a, ab->a + m);
-					for (i = 0, n0 = n; i < m; i++) {
-						p = &cl->list[n++];
-						p->readID = tid;
-						p->strand = trev;
-						p->offset = ab->a[i].other_off;
-						p->self_offset = ab->a[i].self_off;
-						if(((ab->a[i].cnt>>8) < max_cnt) && ((ab->a[i].cnt>>8) > min_cnt)){
-							p->cnt = 1;
-						} else if((ab->a[i].cnt>>8) <= min_cnt) {
-							p->cnt = 2;
-						} else{
-							p->cnt = 1 + (((ab->a[i].cnt>>8) + (max_cnt<<1) - 1)/(max_cnt<<1));
-							p->cnt = pow(p->cnt, 1.1);
+						if(m > 1) radix_sort_ha_an1_checked_tmp(ab->a, ab->a + m, &ab->sort_tmp, &ab->sort_tmp_m);
+						for (i = 0, n0 = n; i < m; i++) {
+							p = &cl->list[n++];
+							ha_set_direct_hit_from_anchor(p, &(ab->a[i]), tid, trev, max_cnt, min_cnt);
 						}
-						if(p->cnt > ((uint32_t)(0xffffffu))) p->cnt = 0xffffffu;
-						p->cnt <<= 8; p->cnt |= (((uint32_t)(0xffu))&(ab->a[i].cnt));
-					}
 
 					if(m > 0) {
 						zn += lchain_qdp_mcopy_fast(cl, n0, n-n0, zn, &(cl->chainDP), olst, max_skip, max_iter, max_dis, chn_pen_gap, chn_pen_skip, bw_thres, 
@@ -3894,7 +4054,7 @@ void h_ec_lchain_re_gen_srt(ha_abuf_t *ab, ha_pt_t *ha_idx, overlap_region_alloc
         REALLOC(cl->list, cl->size);
     }
 	clear_overlap_region_alloc(olst);
-	radix_sort_ha_an1(ab->a, ab->a + ab->n_a);
+	radix_sort_ha_an1_checked_tmp(ab->a, ab->a + ab->n_a, &ab->sort_tmp, &ab->sort_tmp_m);
 }
 
 uint64_t h_ec_lchain_re_gen_qry(ha_abuf_t *ab, uint64_t *k, uint64_t *l, uint64_t *i, uint64_t *idx_a, uint64_t idx_n, uint64_t *tid, uint64_t *trev)
@@ -3945,24 +4105,11 @@ uint64_t h_ec_lchain_re_chn(ha_abuf_t *ab, uint64_t si, uint64_t ei, uint32_t ri
 		m++;
 	}
 
-	if(m > 1) radix_sort_ha_an1(ab->a, ab->a + m);
+	if(m > 1) radix_sort_ha_an1_checked_tmp(ab->a, ab->a + m, &ab->sort_tmp, &ab->sort_tmp_m);
 
 	for (i = 0, n0 = (*n); i < m; i++) {
 		p = &cl->list[(*n)++];
-		p->readID = tid;
-		p->strand = trev;
-		p->offset = ab->a[i].other_off;
-		p->self_offset = ab->a[i].self_off;
-		if(((ab->a[i].cnt>>8) < max_cnt) && ((ab->a[i].cnt>>8) > min_cnt)){
-			p->cnt = 1;
-		} else if((ab->a[i].cnt>>8) <= min_cnt) {
-			p->cnt = 2;
-		} else{
-			p->cnt = 1 + (((ab->a[i].cnt>>8) + (max_cnt<<1) - 1)/(max_cnt<<1));
-			p->cnt = pow(p->cnt, 1.1);
-		}
-		if(p->cnt > ((uint32_t)(0xffffffu))) p->cnt = 0xffffffu;
-		p->cnt <<= 8; p->cnt |= (((uint32_t)(0xffu))&(ab->a[i].cnt));
+		ha_set_direct_hit_from_anchor(p, &(ab->a[i]), tid, trev, max_cnt, min_cnt);
 	}
 
 	// if(rid == 3196 && tid == 3199) fprintf(stderr, "[M::%s]\ttid::%lu\ttrev::%lu\told::%lu\tnew::%lu\n", __func__, tid, trev, k - l, m);
@@ -4120,24 +4267,10 @@ uint64_t gen_srt_chain(ha_abuf_t *ab, ha_mz1_t *rfa, uint64_t *rfi, uint64_t rfn
 		REALLOC(cl->list, cl->size);
 	}
 
-	radix_sort_ha_an1(ab->a, ab->a + ab->n_a);
+	radix_sort_ha_an1_checked_tmp(ab->a, ab->a + ab->n_a, &ab->sort_tmp, &ab->sort_tmp_m);
 	for (i = 0; i < ab->n_a; i++) {
 		p = &cl->list[cl->length++];
-		p->readID = qrid;
-		p->strand = 0;
-		p->offset = ab->a[i].other_off;
-		p->self_offset = ab->a[i].self_off;
-
-		if(((ab->a[i].cnt>>8) < max_cnt) && ((ab->a[i].cnt>>8) > min_cnt)){
-			p->cnt = 1;
-		} else if((ab->a[i].cnt>>8) <= min_cnt) {
-			p->cnt = 2;
-		} else{
-			p->cnt = 1 + (((ab->a[i].cnt>>8) + (max_cnt<<1) - 1)/(max_cnt<<1));
-			p->cnt = pow(p->cnt, 1.1);
-		}
-		if(p->cnt > ((uint32_t)(0xffffffu))) p->cnt = 0xffffffu;
-		p->cnt <<= 8; p->cnt |= (((uint32_t)(0xffu))&(ab->a[i].cnt));
+		ha_set_direct_hit_from_anchor(p, &(ab->a[i]), qrid, 0, max_cnt, min_cnt);
 	}
 	// cl->length = ab->n_a;
 	return ab->n_a;

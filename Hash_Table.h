@@ -166,27 +166,82 @@ int get_fake_gap_shift(Fake_Cigar* x, int index);
 
 static inline long long y_start_offset(long long x_start, Fake_Cigar* o)
 {
-    if(x_start == get_fake_gap_pos(o, o->length - 1))
+    long long i, l, r, m, n = (long long)o->length;
+    if(x_start == get_fake_gap_pos(o, n - 1))
     {
-        return get_fake_gap_shift(o, o->length - 1);
-    }
-    
-    long long i;
-    for (i = 0; i < (long long)o->length; i++)
-    {
-        if(x_start < get_fake_gap_pos(o, i))
-        {
-            break;
-        }
+        return get_fake_gap_shift(o, n - 1);
     }
 
-    if(i == 0 || i == (long long)o->length)
+    if(n <= 8) {
+        for (i = 0; i < n; i++)
+        {
+            if(x_start < get_fake_gap_pos(o, i))
+            {
+                break;
+            }
+        }
+    } else {
+        l = 0; r = n;
+        while (l < r) {
+            m = (l + r) >> 1;
+            if(x_start < get_fake_gap_pos(o, m)) {
+                r = m;
+            } else {
+                l = m + 1;
+            }
+        }
+        i = l;
+    }
+
+    if(i == 0 || i == n)
     {
         fprintf(stderr, "ERROR at %s:%d\n", __FILE__, __LINE__);
         exit(0);
     }
 
     ///note here return i - 1
+    return get_fake_gap_shift(o, i - 1);
+}
+
+static inline long long y_start_offset_hint(long long x_start, Fake_Cigar* o, long long *hint)
+{
+    long long i, l, r, m, n = (long long)o->length;
+    if(hint == NULL) return y_start_offset(x_start, o);
+
+    if(x_start == get_fake_gap_pos(o, n - 1)) {
+        *hint = n - 1;
+        return get_fake_gap_shift(o, n - 1);
+    }
+
+    i = *hint;
+    if(i <= 0 || i >= n || x_start < get_fake_gap_pos(o, i - 1)) {
+        if(n <= 8) {
+            for (i = 0; i < n; i++) {
+                if(x_start < get_fake_gap_pos(o, i)) break;
+            }
+        } else {
+            l = 0; r = n;
+            while (l < r) {
+                m = (l + r) >> 1;
+                if(x_start < get_fake_gap_pos(o, m)) {
+                    r = m;
+                } else {
+                    l = m + 1;
+                }
+            }
+            i = l;
+        }
+    } else {
+        while (i < n && x_start >= get_fake_gap_pos(o, i)) i++;
+    }
+
+    if(i == 0 || i == n)
+    {
+        fprintf(stderr, "ERROR at %s:%d\n", __FILE__, __LINE__);
+        exit(0);
+    }
+
+    *hint = i;
     return get_fake_gap_shift(o, i - 1);
 }
 
