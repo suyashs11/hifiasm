@@ -3813,13 +3813,13 @@ inline void ed_band_cal_global_64_w_trace(char *pstr, int32_t pn, char *tstr, in
 			c = seq_nt4_table[(uint8_t)pstr[i_bd]];
 			if(c < 4) Peq[c] |= mm;
 		}
-		push_ed_path_64(ez, D0, VP, VN, HP, HN);//diff
+		push_ed_path_64(ez, D0, VP, VN, HP, HN);
 	}
 	ed_core_64(Peq, VP, VN, X, D0, HN, HP, (uint8_t)tstr[i]);
 	if (!(D0&(1ULL))) {
 		++err; if (err>cut) return;
 	}
-	push_ed_path_64(ez, D0, VP, VN, HP, HN);//diff
+	push_ed_path_64(ez, D0, VP, VN, HP, HN);
 
 	int32_t site = tn - 1 - thre;/**up bound**/\
 	if(ez->err > thre) {//diff
@@ -3833,7 +3833,7 @@ inline void ed_band_cal_global_64_w_trace(char *pstr, int32_t pn, char *tstr, in
 		}
 	}
 	///should update ez->path.n for extension
-	gen_trace_64(ez, thre, 1);//diff
+	gen_trace_64(ez, thre, 1);
     return;
 }
 
@@ -3873,13 +3873,13 @@ inline void ed_band_cal_semi_64_w_trace(char *pstr, int32_t pn, char *tstr, int3
 		if(i_bd < pn) c = seq_nt4_table[(uint8_t)pstr[i_bd]];
 		if(c < 4) Peq[c] |= mm; 
 
-		push_ed_path_64(ez, D0, VP, VN, HP, HN);//diff
+		push_ed_path_64(ez, D0, VP, VN, HP, HN);
 	}
 	ed_core_64(Peq, VP, VN, X, D0, HN, HP, (uint8_t)tstr[i]);
 	if (!(D0&(1ULL))) {
 		++err; if (err>cut) return;
 	}
-	push_ed_path_64(ez, D0, VP, VN, HP, HN);//diff
+	push_ed_path_64(ez, D0, VP, VN, HP, HN);
 
 	int32_t site = tn - 1;/**up bound**/
     /**in most cases, ai = (thre<<1)**/
@@ -3900,7 +3900,7 @@ inline void ed_band_cal_semi_64_w_trace(char *pstr, int32_t pn, char *tstr, int3
 		if((uge <= thre) && (uge == ez->err)) ez->pe = site + thre;
 	}
     ///should update ez->path.n for extension
-    gen_trace_64(ez, 0, 1);//diff
+    gen_trace_64(ez, 0, 1);
 }
 
 inline void ed_band_cal_extension_64_0_w_trace(char *pstr, int32_t pn, char *tstr, int32_t tn, int32_t thre, bit_extz_t *ez)
@@ -3972,7 +3972,7 @@ inline void ed_band_cal_extension_64_0_w_trace(char *pstr, int32_t pn, char *tst
 		// if(((ez->path.n+5)>(ez->nword*tn*5))||((ez->path.n+5)>(ez->path.m))) {
 		// 	fprintf(stderr, "[M::%s::] pn::%d, tn::%d\n", __func__, pn, tn);
 		// }
-		push_ed_path_64(ez, D0, VP, VN, HP, HN);//diff
+		push_ed_path_64(ez, D0, VP, VN, HP, HN);
 	}
 	ed_core_64(Peq, VP, VN, X, D0, HN, HP, (uint8_t)tstr[i]);
 	if (!(D0&(1ULL))) {
@@ -3981,7 +3981,7 @@ inline void ed_band_cal_extension_64_0_w_trace(char *pstr, int32_t pn, char *tst
 	// if(((ez->path.n+5)>(ez->nword*tn*5))||((ez->path.n+5)>(ez->path.m))) {
 	// 	fprintf(stderr, "[M::%s::] pn::%d, tn::%d\n", __func__, pn, tn);
 	// }
-	push_ed_path_64(ez, D0, VP, VN, HP, HN);//diff
+	push_ed_path_64(ez, D0, VP, VN, HP, HN);
 
 	int32_t site = tn - 1 - thre;/**up bound; site:[tn - 1 - thre, tn - 1 + thre]**/
 	if(!done) {//diff
@@ -4000,7 +4000,7 @@ inline void ed_band_cal_extension_64_0_w_trace(char *pstr, int32_t pn, char *tst
 	if((ez->te-ez->ts+1) != tn) {//diff
 		ez->path.n /= tn; ez->path.n *= (ez->te+1-ez->ts);//diff
 	}//diff
-	gen_trace_64(ez, thre, 1);//diff
+	gen_trace_64(ez, thre, 1);
     return;
 }
 
@@ -4072,13 +4072,13 @@ inline void ed_band_cal_extension_64_1_w_trace(char *pstr, int32_t pn, char *tst
             if(c < 4) Peq[c] |= mm;
         }
 
-		push_ed_path_64(ez, D0, VP, VN, HP, HN);//diff
+		push_ed_path_64(ez, D0, VP, VN, HP, HN);
 	}
 	ed_core_64(Peq, VP, VN, X, D0, HN, HP, (uint8_t)tstr[tidx-i]);
 	if (!(D0&(1ULL))) {
 		++err; if (err>cut) return;
 	}
-	push_ed_path_64(ez, D0, VP, VN, HP, HN);//diff
+	push_ed_path_64(ez, D0, VP, VN, HP, HN);
 
 	int32_t site = tn - 1 - thre;/**up bound; site:[tn - 1 - thre, tn - 1 + thre]**/\
 	if(!done) {//diff
@@ -4099,7 +4099,7 @@ inline void ed_band_cal_extension_64_1_w_trace(char *pstr, int32_t pn, char *tst
     }//diff
 
 	poff = ez->ps; ez->ps = pidx - ez->pe; ez->pe = pidx - poff;//diff
-	gen_trace_64(ez, thre, 0);//diff
+	gen_trace_64(ez, thre, 0);
 	poff = ez->ps; ez->ps = pidx - ez->pe; ez->pe = pidx - poff;//diff
     return;
 }
@@ -4196,13 +4196,13 @@ inline void ed_band_cal_semi_64_w_absent_diag_trace(char *pstr, int32_t pn, char
 		if(i_bd < pn) c = seq_nt4_table[(uint8_t)pstr[i_bd]];
 		if(c < 4) Peq[c] |= mm; 
 
-		push_ed_path_64(ez, D0, VP, VN, HP, HN);//diff
+		push_ed_path_64(ez, D0, VP, VN, HP, HN);
 	}
 	ed_core_64(Peq, VP, VN, X, D0, HN, HP, (uint8_t)tstr[i]);
 	if (!(D0&(1ULL))) {
 		++err; if (err>cut) return;
 	}
-	push_ed_path_64(ez, D0, VP, VN, HP, HN);//diff
+	push_ed_path_64(ez, D0, VP, VN, HP, HN);
 
 	int32_t site = tn - 1 - abs_diag;/**up bound**/
     /**in most cases, ai = (thre<<1)**/
@@ -4226,7 +4226,7 @@ inline void ed_band_cal_semi_64_w_absent_diag_trace(char *pstr, int32_t pn, char
 		if((uge <= thre) && (uge == ez->err)) ez->pe = site + thre;
 	}
     ///should update ez->path.n for extension
-    gen_trace_64(ez, abs_diag, 1);//diff
+    gen_trace_64(ez, abs_diag, 1);
 }
 
 /**
