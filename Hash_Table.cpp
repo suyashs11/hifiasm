@@ -1487,7 +1487,7 @@ inline int32_t cal_bw(const k_mer_hit *ai, const k_mer_hit *aj, double bw_rate, 
     return (sf_e - sf_s)*bw_rate;
 }
 
-inline int32_t comput_sc_ch(const k_mer_hit *ai, const k_mer_hit *aj, double bw_rate, double chn_pen_gap, double chn_pen_skip, int64_t sl, int64_t ol)
+inline int32_t comput_sc_ch_core(const k_mer_hit *ai, const k_mer_hit *aj, double bw_rate, double chn_pen_gap, double chn_pen_skip, int64_t sl, int64_t ol, int32_t ec_mode)
 {
     ///ai is the suffix of aj
     int32_t dq, dr, dd, dg, q_span, sc; 
@@ -1505,39 +1505,28 @@ inline int32_t comput_sc_ch(const k_mer_hit *ai, const k_mer_hit *aj, double bw_
         double lin_pen, a_pen;
         lin_pen = (chn_pen_gap*(double)dd);
         a_pen = ((double)(sc))*((((double)dd)/((double)dg))/bw_rate);
-        if(lin_pen > a_pen) lin_pen = a_pen;
+        if(ec_mode) {
+            ///for long gap
+            // if(lin_pen > a_pen) lin_pen = a_pen;
+            if(dd < 4) lin_pen = ((lin_pen > a_pen)?(a_pen):(lin_pen));
+            else lin_pen = ((lin_pen < a_pen)?(a_pen):(lin_pen));
+        } else if(lin_pen > a_pen) {
+            lin_pen = a_pen;
+        }
         lin_pen += (chn_pen_skip*(double)dg);
         sc -= (int32_t)lin_pen;
     }
     return sc;
 }
 
+inline int32_t comput_sc_ch(const k_mer_hit *ai, const k_mer_hit *aj, double bw_rate, double chn_pen_gap, double chn_pen_skip, int64_t sl, int64_t ol)
+{
+    return comput_sc_ch_core(ai, aj, bw_rate, chn_pen_gap, chn_pen_skip, sl, ol, 0);
+}
+
 inline int32_t comput_sc_ch_ec(const k_mer_hit *ai, const k_mer_hit *aj, double bw_rate, double chn_pen_gap, double chn_pen_skip, int64_t sl, int64_t ol)
 {
-    ///ai is the suffix of aj
-    int32_t dq, dr, dd, dg, q_span, sc; 
-    dq = (int64_t)(ai->self_offset) - (int64_t)(aj->self_offset);
-    if(dq <= 0) return INT32_MIN;
-    dr = (int64_t)(ai->offset) - (int64_t)(aj->offset);
-    if(dr <= 0) return INT32_MIN;
-    dd = dr > dq? dr - dq : dq - dr;//gap
-    if((dd > 16) && (dd > cal_bw(ai, aj, bw_rate, sl, ol))) return INT32_MIN;
-    dg = dr < dq? dr : dq;//len
-    q_span = ai->cnt&(0xffu); 
-    sc = q_span < dg? q_span : dg;
-    sc = normal_w(sc, ((int32_t)(ai->cnt>>8)));
-    if (dd || (dg > q_span && dg > 0)) {
-        double lin_pen, a_pen;
-        lin_pen = (chn_pen_gap*(double)dd);
-        a_pen = ((double)(sc))*((((double)dd)/((double)dg))/bw_rate);
-        ///for long gap
-        // if(lin_pen > a_pen) lin_pen = a_pen;
-        if(dd < 4) lin_pen = ((lin_pen > a_pen)?(a_pen):(lin_pen));
-        else lin_pen = ((lin_pen < a_pen)?(a_pen):(lin_pen));
-        lin_pen += (chn_pen_skip*(double)dg);
-        sc -= (int32_t)lin_pen;
-    }
-    return sc;
+    return comput_sc_ch_core(ai, aj, bw_rate, chn_pen_gap, chn_pen_skip, sl, ol, 1);
 }
 
 inline int32_t comput_sc_ff(const k_mer_hit *ai, const k_mer_hit *aj, double bw_rate, double chn_pen_gap, double chn_pen_skip, int64_t sl, int64_t ol)
@@ -2004,91 +1993,94 @@ uint64_t lchain_qdp_mcopy(Candidates_list *cl, int64_t a_idx, int64_t a_n, int64
     return cL;
 }
 
-void quick_ck_lchain(k_mer_hit* a, int64_t a_n, int64_t xl, int64_t yl, double chn_pen_gap, double chn_pen_skip, double bw_rate, 
-int64_t *p, int64_t *t, int32_t *f, int32_t *ii, int64_t *plus, int64_t *msc, int64_t *msc_i, int64_t *movl, int64_t *si, int64_t *ei)
+inline int32_t quick_chain_linear_step(k_mer_hit *ai, k_mer_hit *aj, int32_t prev_score, int64_t xl, int64_t yl,
+double chn_pen_gap, double chn_pen_skip, double bw_rate, int64_t *dd_out, int64_t *score_out)
 {
-    if(a_n <= 0) return;
-    int64_t l, k, is_srt = 1, z; k_mer_hit *ai, *aj;
-    int64_t dq, dr, dd, dg, q_span, sc, csc, ddt; 
-    int64_t plus0, msc0, msc_i0, movl0; double lin_pen, a_pen;
+    int64_t dq, dr, dd, dg, q_span, sc, csc;
+    double lin_pen, a_pen;
+    dq = (int64_t)(ai->self_offset) - (int64_t)(aj->self_offset);
+    if(dq <= 0) return 0;
+    dr = (int64_t)(ai->offset) - (int64_t)(aj->offset);
+    if(dr <= 0) return 0;
+    dd = dr > dq? dr - dq : dq - dr;//gap
+    if((dd > 16) && (dd > cal_bw(ai, aj, bw_rate, xl, yl))) return 0;
+    dg = dr < dq? dr : dq;//len
+    q_span = ai->cnt&(0xffu);
+    sc = q_span < dg? q_span : dg;
+    sc = normal_w(sc, ((int32_t)(ai->cnt>>8)));
+    if (dd || (dg > q_span && dg > 0)) {
+        lin_pen = (chn_pen_gap*(double)dd);
+        a_pen = ((double)(sc))*((((double)dd)/((double)dg))/bw_rate);
+        ///for long gap
+        // if(lin_pen > a_pen) lin_pen = a_pen;
+        if(dd < 4) lin_pen = ((lin_pen > a_pen)?(a_pen):(lin_pen));
+        else lin_pen = ((lin_pen < a_pen)?(a_pen):(lin_pen));
+        lin_pen += (chn_pen_skip*(double)dg);
+        sc -= (int32_t)lin_pen;
+    }
 
-    *plus = 0; *msc = *msc_i = INT32_MIN; *movl = INT32_MAX; *si = 0; *ei = a_n; 
+    sc += prev_score; csc = ai->cnt&(0xffu);
+    if(sc < csc) return 0;
+    (*dd_out) = dd; (*score_out) = sc;
+    return 1;
+}
 
-    for (k = 1, l = 0; k <= a_n; k++) {
-        if(k == a_n || a[k].strand != a[l].strand) {
-            t[k-1] = 0; ii[k-1] = 0;
-            // if(a_n && a[0].readID == 3125488) {
-            //     fprintf(stderr, "[M::%s::] ii::[%ld,%ld)(%c), is_srt::%ld, chn_pen_gap::%f, chn_pen_skip::%f, bw_rate::%f\n", __func__, l, k, "+-"[a[l].strand], is_srt, chn_pen_gap, chn_pen_skip, bw_rate);
-            // }
-            if(is_srt) {
-                plus0 = 0; msc0 = msc_i0 = INT32_MIN; movl0 = INT32_MAX; ddt = 0;
+inline void quick_ck_lchain_run(k_mer_hit* a, int64_t l, int64_t k, int64_t xl, int64_t yl,
+double chn_pen_gap, double chn_pen_skip, double bw_rate, int64_t *p, int32_t *f,
+int64_t *plus, int64_t *msc, int64_t *msc_i, int64_t *movl, int64_t *si, int64_t *ei)
+{
+    int64_t z, dd, sc, ddt;
+    int64_t plus0, msc0, msc_i0, movl0;
+    k_mer_hit *ai, *aj;
 
+    plus0 = 0; msc0 = msc_i0 = INT32_MIN; movl0 = INT32_MAX; ddt = 0;
+    p[l] = -1; f[l] = a[l].cnt&(0xffu);
+    if(f[l] >= msc0) {msc0 = f[l]; msc_i0 = l;}///difference
+    if(f[l] < plus0) plus0 = f[l];
 
-                p[l] = -1; f[l] = a[l].cnt&(0xffu);
-                if(f[l] >= msc0) {msc0 = f[l]; msc_i0 = l;}///difference
-                if(f[l] < plus0) plus0 = f[l];
+    for (z = l + 1; z < k; z++) {
+        ///roughly same to comput_sc_ch(&a[z], &a[z-1])
+        ai = &a[z]; aj = &a[z-1];
+        if(!quick_chain_linear_step(ai, aj, f[z-1], xl, yl, chn_pen_gap, chn_pen_skip, bw_rate, &dd, &sc)) break;
+        p[z] = z - 1; f[z] = sc; ddt += dd;
+        if(f[z] >= msc0) {msc0 = f[z]; msc_i0 = z;}///difference
+        if(f[z] < plus0) plus0 = f[z];
+    }
 
-
-                for (z = l + 1; z < k; z++) {
-                    ///roughly same to comput_sc_ch(&a[z], &a[z-1])
-                    ai = &a[z]; aj = &a[z-1];
-                    dq = (int64_t)(ai->self_offset) - (int64_t)(aj->self_offset);
-                    if(dq <= 0) break;
-                    dr = (int64_t)(ai->offset) - (int64_t)(aj->offset);
-                    if(dr <= 0) break;
-                    dd = dr > dq? dr - dq : dq - dr;//gap
-                    // if(a_n && a[0].readID == 3125488) {
-                    //     fprintf(stderr, "%ld,", dd);
-                    // }
-                    if((dd > 16) && (dd > cal_bw(&(a[z]), &(a[z-1]), bw_rate, xl, yl))) break;
-                    dg = dr < dq? dr : dq;//len
-                    q_span = ai->cnt&(0xffu); 
-                    sc = q_span < dg? q_span : dg;
-                    sc = normal_w(sc, ((int32_t)(ai->cnt>>8)));
-                    if (dd || (dg > q_span && dg > 0)) {
-                        lin_pen = (chn_pen_gap*(double)dd);
-                        a_pen = ((double)(sc))*((((double)dd)/((double)dg))/bw_rate);
-                        ///for long gap
-                        // if(lin_pen > a_pen) lin_pen = a_pen;
-                        if(dd < 4) lin_pen = ((lin_pen > a_pen)?(a_pen):(lin_pen));
-                        else lin_pen = ((lin_pen < a_pen)?(a_pen):(lin_pen));
-                        lin_pen += (chn_pen_skip*(double)dg);
-                        sc -= (int32_t)lin_pen;
-                    }
-
-                    sc += f[z-1]; csc = a[z].cnt&(0xffu); if(sc < csc) break;
-                    p[z] = z - 1; f[z] = sc; ddt += dd; 
-
-                    if(f[z] >= msc0) {msc0 = f[z]; msc_i0 = z;}///difference
-                    if(f[z] < plus0) plus0 = f[z];
-                }
-
-                // if(a_n && a[0].readID == 3125488) {
-                //     fprintf(stderr, "\n");
-                //     fprintf(stderr, "[M::%s::] msc0::%ld, msc_i0::%ld, (%c)\n", __func__, msc0, msc_i0, "+-"[a[l].strand]);
-                // }
-                if((z >= k) && (msc_i0 == (k - 1))) {
-                    if((k - l >= 2) && (ddt > 16) && (ddt > cal_bw(&(a[k-1]), &(a[l]), bw_rate, xl, yl))) msc_i0 = INT32_MIN;
-                    if(msc_i0 == (k - 1)) {
-                        if(msc0 >= (*msc)) {
-                            movl0 = get_chainLen(a[msc_i0].self_offset, a[msc_i0].self_offset, xl, a[msc_i0].offset, a[msc_i0].offset, yl);
-                            if(msc0 > (*msc) || movl0 < (*movl)) {
-                                *msc = msc0; *msc_i = msc_i0; *movl = movl0;
-                            }
-                        }
-                        if(plus0 < (*plus)) *plus = plus0;
-                        if((*ei) > k) {
-                            (*si) = k;
-                        } else {
-                            (*ei) = l;
-                        }
-                    }
+    if((z >= k) && (msc_i0 == (k - 1))) {
+        if((k - l >= 2) && (ddt > 16) && (ddt > cal_bw(&(a[k-1]), &(a[l]), bw_rate, xl, yl))) msc_i0 = INT32_MIN;
+        if(msc_i0 == (k - 1)) {
+            if(msc0 >= (*msc)) {
+                movl0 = get_chainLen(a[msc_i0].self_offset, a[msc_i0].self_offset, xl, a[msc_i0].offset, a[msc_i0].offset, yl);
+                if(msc0 > (*msc) || movl0 < (*movl)) {
+                    *msc = msc0; *msc_i = msc_i0; *movl = movl0;
                 }
             }
-            l = k; is_srt = 1;
-        } else {
+            if(plus0 < (*plus)) *plus = plus0;
+            if((*ei) > k) {
+                (*si) = k;
+            } else {
+                (*ei) = l;
+            }
+        }
+    }
+}
+
+void quick_ck_lchain(k_mer_hit* a, int64_t a_n, int64_t xl, int64_t yl, double chn_pen_gap, double chn_pen_skip, double bw_rate,
+int64_t *p, int32_t *f, int64_t *plus, int64_t *msc, int64_t *msc_i, int64_t *movl, int64_t *si, int64_t *ei)
+{
+    if(a_n <= 0) return;
+    int64_t l, k, is_srt;
+
+    *plus = 0; *msc = *msc_i = INT32_MIN; *movl = INT32_MAX; *si = 0; *ei = a_n;
+
+    for (l = 0; l < a_n; l = k) {
+        is_srt = 1;
+        for (k = l + 1; k < a_n && a[k].strand == a[l].strand; k++) {
             if((a[k].self_offset <= a[k-1].self_offset) || (a[k].offset <= a[k-1].offset)) is_srt = 0;
-            t[k-1] = 0; ii[k-1] = 0;
+        }
+        if(is_srt) {
+            quick_ck_lchain_run(a, l, k, xl, yl, chn_pen_gap, chn_pen_skip, bw_rate, p, f, plus, msc, msc_i, movl, si, ei);
         }
     }
 }
@@ -2113,7 +2105,8 @@ uint64_t lchain_qdp_mcopy_fast(Candidates_list *cl, int64_t a_idx, int64_t a_n, 
     //                     __func__, (int32_t)a[0].readID+1, "+-"[a[0].strand]);
     // }
     if(quick_check) {
-        quick_ck_lchain(a, a_n, xl, yl, chn_pen_gap, chn_pen_skip, bw_rate, p, t, f, ii, &plus, &msc, &msc_i, &movl, &si, &ei);
+        quick_ck_lchain(a, a_n, xl, yl, chn_pen_gap, chn_pen_skip, bw_rate, p, f, &plus, &msc, &msc_i, &movl, &si, &ei);
+        if(ei > si) memset(t + si, 0, ((uint64_t)(ei - si))*sizeof((*t)));
     } else {
         msc = msc_i = INT32_MIN; movl = INT32_MAX; plus = 0; si = 0; ei = a_n;
         memset(t, 0, (a_n*sizeof((*t))));
@@ -2175,6 +2168,7 @@ uint64_t lchain_qdp_mcopy_fast(Candidates_list *cl, int64_t a_idx, int64_t a_n, 
         // }
     }
 
+    if((mcopy_num > 1) && ((si != 0) || (ei != a_n))) memset(ii, 0, a_n*sizeof((*ii)));
     for (i = msc_i, cL = 0; i >= 0; i = p[i]) { ii[i] = 1; t[cL++] = i;}///label the best chain
 
     if(mcopy_num > 1) {

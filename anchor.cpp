@@ -20,6 +20,66 @@ typedef struct { // this struct is not strictly necessary; we can use k_mer_pos 
 	uint32_t cnt;
 } anchor1_t;
 
+static inline uint32_t pack_anchor_occ_span(uint64_t occ, uint32_t span)
+{
+	uint32_t cnt = occ > ((uint32_t)(0xffffffu))? ((uint32_t)(0xffffffu)) : (uint32_t)occ;
+	cnt <<= 8;
+	cnt |= span <= ((uint32_t)(0xffu))? span : ((uint32_t)(0xffu));
+	return cnt;
+}
+
+static inline uint32_t fast_pow11_weight_u32(uint32_t x)
+{
+	static const uint16_t lut[256] = {
+		0,1,2,3,4,5,7,8,9,11,12,13,15,16,18,19,
+		21,22,24,25,26,28,29,31,32,34,36,37,39,40,42,43,
+		45,46,48,49,51,53,54,56,57,59,61,62,64,65,67,69,
+		70,72,73,75,77,78,80,82,83,85,87,88,90,92,93,95,
+		97,98,100,102,103,105,107,108,110,112,113,115,117,118,120,122,
+		123,125,127,129,130,132,134,135,137,139,141,142,144,146,148,149,
+		151,153,155,156,158,160,161,163,165,167,168,170,172,174,176,177,
+		179,181,183,184,186,188,190,191,193,195,197,199,200,202,204,206,
+		207,209,211,213,215,216,218,220,222,224,225,227,229,231,233,234,
+		236,238,240,242,243,245,247,249,251,253,254,256,258,260,262,263,
+		265,267,269,271,273,274,276,278,280,282,284,285,287,289,291,293,
+		295,297,298,300,302,304,306,308,309,311,313,315,317,319,321,322,
+		324,326,328,330,332,334,335,337,339,341,343,345,347,349,350,352,
+		354,356,358,360,362,364,365,367,369,371,373,375,377,379,381,382,
+		384,386,388,390,392,394,396,398,399,401,403,405,407,409,411,413,
+		415,417,418,420,422,424,426,428,430,432,434,436,438,439,441,443
+
+	};
+	return (x < 256)? (uint32_t)lut[x] : (uint32_t)pow(x, 1.1);
+}
+
+static inline uint32_t weight_anchor_occ(uint64_t occ, uint64_t max_cnt, uint64_t min_cnt)
+{
+	uint32_t cnt;
+	if(occ < max_cnt && occ > min_cnt) {
+		cnt = 1;
+	} else if(occ <= min_cnt) {
+		cnt = 2;
+	} else {
+		cnt = 1 + ((occ + (max_cnt<<1) - 1)/(max_cnt<<1));
+		cnt = fast_pow11_weight_u32(cnt);
+	}
+	if(cnt > ((uint32_t)(0xffffffu))) cnt = ((uint32_t)(0xffffffu));
+	return cnt;
+}
+
+static inline uint32_t pack_weighted_anchor_occ_span(uint64_t occ, uint32_t span, uint64_t max_cnt, uint64_t min_cnt)
+{
+	uint32_t cnt = weight_anchor_occ(occ, max_cnt, min_cnt);
+	cnt <<= 8;
+	cnt |= span <= ((uint32_t)(0xffu))? span : ((uint32_t)(0xffu));
+	return cnt;
+}
+
+static inline uint32_t weight_packed_anchor_cnt(uint32_t packed_cnt, uint64_t max_cnt, uint64_t min_cnt)
+{
+	return pack_weighted_anchor_occ_span(packed_cnt>>8, packed_cnt&((uint32_t)(0xffu)), max_cnt, min_cnt);
+}
+
 #define an_key1(a) ((a).srt)
 #define an_key2(a) ((a).self_off)
 #define an_key3(a) ((a).other_off)
@@ -152,7 +212,7 @@ void ha_get_new_candidates(ha_abuf_t *ab, int64_t rid, UC_Read *ucr, overlap_reg
 
 
 	// copy over to _cl_
-	if (ab->m_a >= (uint64_t)cl->size) {
+	if (ab->m_a > (uint64_t)cl->size) {
 		cl->size = ab->m_a;
 		REALLOC(cl->list, cl->size);
 	}
@@ -283,7 +343,7 @@ void ha_get_new_ul_candidates(ha_abufl_t *ab, int64_t rid, char* rs, int64_t rl,
 
 	
 	// copy over to _cl_
-	if (ab->m_a >= (uint64_t)cl->size) {
+	if (ab->m_a > (uint64_t)cl->size) {
 		cl->size = ab->m_a;
 		KREALLOC(km, cl->list, cl->size);
 	}
@@ -478,7 +538,7 @@ void ha_get_inter_candidates(ha_abufl_t *ab, uint64_t id, char* r, uint64_t rlen
 
 
 	// copy over to _cl_
-	if (ab->m_a >= (uint64_t)cl->size) {
+	if (ab->m_a > (uint64_t)cl->size) {
 		cl->size = ab->m_a;
 		REALLOC(cl->list, cl->size);
 	}
@@ -597,7 +657,7 @@ kvec_t_u64_warp* chain_idx, void *ha_flt_tab, ha_pt_t *ha_idx, overlap_region* f
 
 
     // copy over to _cl_
-    if (ab->m_a >= (uint64_t)cl->size) {
+    if (ab->m_a > (uint64_t)cl->size) {
         cl->size = ab->m_a;
         REALLOC(cl->list, cl->size);
     }
@@ -839,6 +899,7 @@ void *ha_flt_tab, ha_pt_t *ha_idx, kvec_t_u64_warp* dbg_ct, st_mt_t *sp, uint32_
 	for (i = 0, k = 0; i < ab->mz.n; ++i) {
 		///z is one of the minimizer
 		z = &ab->mz.a[i]; s = &ab->seed[i];
+		uint32_t packed_cnt = pack_weighted_anchor_occ_span(s->n, z->span, max_cnt, min_cnt);
 		for (j = 0; j < s->n; ++j) {
 			const ha_idxposl_t *y = &s->a[j];
 			anchor1_t *an = &ab->a[k++];
@@ -846,8 +907,7 @@ void *ha_flt_tab, ha_pt_t *ha_idx, kvec_t_u64_warp* dbg_ct, st_mt_t *sp, uint32_
 			an->other_off = y->pos;
 			an->self_off = rev? rl - 1 - (z->pos + 1 - z->span) : z->pos;
 			///an->cnt: cnt<<8|span
-			an->cnt = s->n; if(an->cnt > ((uint32_t)(0xffffffu))) an->cnt = 0xffffffu;
-			an->cnt <<= 8; an->cnt |= ((z->span <= ((uint32_t)(0xffu)))?z->span:((uint32_t)(0xffu)));
+			an->cnt = packed_cnt;
 			an->srt = (uint64_t)y->rid<<33 | (uint64_t)rev<<32 | an->other_off;
 		}
 	}
@@ -862,7 +922,7 @@ void *ha_flt_tab, ha_pt_t *ha_idx, kvec_t_u64_warp* dbg_ct, st_mt_t *sp, uint32_
 	}
 
 	// copy over to _cl_
-	if (ab->m_a >= (uint64_t)cl->size) {
+	if (ab->m_a > (uint64_t)cl->size) {
 		cl->size = ab->m_a;
 		REALLOC(cl->list, cl->size);
 	}
@@ -873,16 +933,7 @@ void *ha_flt_tab, ha_pt_t *ha_idx, kvec_t_u64_warp* dbg_ct, st_mt_t *sp, uint32_
 		p->strand = ab->a[k].srt >> 32 & 1;
 		p->offset = ab->a[k].other_off;
 		p->self_offset = ab->a[k].self_off;
-		if(((ab->a[k].cnt>>8) < max_cnt) && ((ab->a[k].cnt>>8) > min_cnt)){
-			p->cnt = 1;
-		} else if((ab->a[k].cnt>>8) <= min_cnt) {
-			p->cnt = 2;
-		} else{
-			p->cnt = 1 + (((ab->a[k].cnt>>8) + (max_cnt<<1) - 1)/(max_cnt<<1));
-			p->cnt = pow(p->cnt, 1.1);
-		}
-		if(p->cnt > ((uint32_t)(0xffffffu))) p->cnt = 0xffffffu;
-		p->cnt <<= 8; p->cnt |= (((uint32_t)(0xffu))&(ab->a[k].cnt));
+		p->cnt = ab->a[k].cnt;
 	}
 	cl->length = ab->n_a;
 }
@@ -927,6 +978,7 @@ uint32_t *low_occ)
 	for (i = 0, k = 0; i < ab->mz.n; ++i) {
 		///z is one of the minimizer
 		z = &ab->mz.a[i]; s = &ab->seed[i];
+		uint32_t packed_cnt = pack_weighted_anchor_occ_span(s->n, z->span, max_cnt, min_cnt);
 		for (j = 0; j < s->n; ++j) {
 			const ha_idxposl_t *y = &s->a[j];
 			anchor1_t *an = &ab->a[k++];
@@ -934,14 +986,13 @@ uint32_t *low_occ)
 			an->other_off = rev?((uint32_t)-1)-1-(y->pos+1-y->span):y->pos;
 			an->self_off = z->pos;
 			///an->cnt: cnt<<8|span
-			an->cnt = s->n; if(an->cnt > ((uint32_t)(0xffffffu))) an->cnt = 0xffffffu;
-			an->cnt <<= 8; an->cnt |= ((z->span <= ((uint32_t)(0xffu)))?z->span:((uint32_t)(0xffu)));
+			an->cnt = packed_cnt;
 			an->srt = (uint64_t)y->rid<<33 | (uint64_t)rev<<32 | an->self_off;
 		}
 	}
 
 	// copy over to _cl_
-	if (ab->m_a >= (uint64_t)cl->size) {
+	if (ab->m_a > (uint64_t)cl->size) {
 		cl->size = ab->m_a;
 		REALLOC(cl->list, cl->size);
 	}
@@ -966,16 +1017,7 @@ uint32_t *low_occ)
 					p->offset = tl-p->offset;
 				}
 				p->self_offset = ab->a[i].self_off;
-				if(((ab->a[i].cnt>>8) < max_cnt) && ((ab->a[i].cnt>>8) > min_cnt)){
-					p->cnt = 1;
-				} else if((ab->a[i].cnt>>8) <= min_cnt) {
-					p->cnt = 2;
-				} else{
-					p->cnt = 1 + (((ab->a[i].cnt>>8) + (max_cnt<<1) - 1)/(max_cnt<<1));
-					p->cnt = pow(p->cnt, 1.1);
-				}
-				if(p->cnt > ((uint32_t)(0xffffffu))) p->cnt = 0xffffffu;
-				p->cnt <<= 8; p->cnt |= (((uint32_t)(0xffu))&(ab->a[i].cnt));
+				p->cnt = ab->a[i].cnt;
 			}
 			l = k;
 		}
@@ -1023,6 +1065,7 @@ void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, kvec_t_u64_warp* dbg_ct, st_m
 	for (i = 0, k = 0; i < ab->mz.n; ++i) {
 		///z is one of the minimizer
 		z = &ab->mz.a[i]; s = &ab->seed[i];
+		uint32_t packed_cnt = pack_weighted_anchor_occ_span(s->n, z->span, max_cnt, min_cnt);
 		for (j = 0; j < s->n; ++j) {
 			const ha_idxpos_t *y = &s->a[j];
 			anchor1_t *an = &ab->a[k++];
@@ -1030,14 +1073,13 @@ void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, kvec_t_u64_warp* dbg_ct, st_m
 			an->other_off = rev?((uint32_t)-1)-1-(y->pos+1-y->span):y->pos;
 			an->self_off = z->pos;
 			///an->cnt: cnt<<8|span
-			an->cnt = s->n; if(an->cnt > ((uint32_t)(0xffffffu))) an->cnt = 0xffffffu;
-			an->cnt <<= 8; an->cnt |= ((z->span <= ((uint32_t)(0xffu)))?z->span:((uint32_t)(0xffu)));
+			an->cnt = packed_cnt;
 			an->srt = (uint64_t)y->rid<<33 | (uint64_t)rev<<32 | an->self_off;
 		}
 	}
 
 	// copy over to _cl_
-	if (ab->m_a >= (uint64_t)cl->size) {
+	if (ab->m_a > (uint64_t)cl->size) {
 		cl->size = ab->m_a;
 		REALLOC(cl->list, cl->size);
 	}
@@ -1063,16 +1105,7 @@ void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, kvec_t_u64_warp* dbg_ct, st_m
 					p->offset = tl-p->offset;
 				}
 				p->self_offset = ab->a[i].self_off;
-				if(((ab->a[i].cnt>>8) < max_cnt) && ((ab->a[i].cnt>>8) > min_cnt)){
-					p->cnt = 1;
-				} else if((ab->a[i].cnt>>8) <= min_cnt) {
-					p->cnt = 2;
-				} else{
-					p->cnt = 1 + (((ab->a[i].cnt>>8) + (max_cnt<<1) - 1)/(max_cnt<<1));
-					p->cnt = pow(p->cnt, 1.1);
-				}
-				if(p->cnt > ((uint32_t)(0xffffffu))) p->cnt = 0xffffffu;
-				p->cnt <<= 8; p->cnt |= (((uint32_t)(0xffu))&(ab->a[i].cnt));
+				p->cnt = ab->a[i].cnt;
 			}
 			l = k;
 		}
@@ -1119,6 +1152,7 @@ void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, kvec_t_u64_warp* dbg_ct, st_m
 	for (i = 0, k = 0; i < ab->mz.n; ++i) {
 		///z is one of the minimizer
 		z = &ab->mz.a[i]; s = &ab->seed[i];
+		uint32_t packed_cnt = pack_weighted_anchor_occ_span(s->n, z->span, max_cnt, min_cnt);
 		for (j = 0; j < s->n; ++j) {
 			const ha_idxpos_t *y = &s->a[j];
 			anchor1_t *an = &ab->a[k++];
@@ -1126,14 +1160,13 @@ void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, kvec_t_u64_warp* dbg_ct, st_m
 			an->other_off = rev?((uint32_t)-1)-1-(y->pos+1-y->span):y->pos;
 			an->self_off = z->pos;
 			///an->cnt: cnt<<8|span
-			an->cnt = s->n; if(an->cnt > ((uint32_t)(0xffffffu))) an->cnt = 0xffffffu;
-			an->cnt <<= 8; an->cnt |= ((z->span <= ((uint32_t)(0xffu)))?z->span:((uint32_t)(0xffu)));
+			an->cnt = packed_cnt;
 			an->srt = (uint64_t)y->rid<<33 | (uint64_t)rev<<32 | an->self_off;
 		}
 	}
 
 	// copy over to _cl_
-	if (ab->m_a >= (uint64_t)cl->size) {
+	if (ab->m_a > (uint64_t)cl->size) {
 		cl->size = ab->m_a;
 		REALLOC(cl->list, cl->size);
 	}
@@ -1159,16 +1192,7 @@ void *ha_flt_tab, ha_pt_t *ha_idx, All_reads* rdb, kvec_t_u64_warp* dbg_ct, st_m
 					p->offset = tl-p->offset;
 				}
 				p->self_offset = ab->a[i].self_off;
-				if(((ab->a[i].cnt>>8) < max_cnt) && ((ab->a[i].cnt>>8) > min_cnt)){
-					p->cnt = 1;
-				} else if((ab->a[i].cnt>>8) <= min_cnt) {
-					p->cnt = 2;
-				} else{
-					p->cnt = 1 + (((ab->a[i].cnt>>8) + (max_cnt<<1) - 1)/(max_cnt<<1));
-					p->cnt = pow(p->cnt, 1.1);
-				}
-				if(p->cnt > ((uint32_t)(0xffffffu))) p->cnt = 0xffffffu;
-				p->cnt <<= 8; p->cnt |= (((uint32_t)(0xffu))&(ab->a[i].cnt));
+				p->cnt = ab->a[i].cnt;
 			}
 			l = k;
 		}
@@ -1208,8 +1232,7 @@ uint64_t lchain_qgen_mcopy_fast_re0(ha_abuf_t *ab, ha_pt_t *ha_idx, ha_mz1_t *ra
 							an->other_off = qa[qi].pos;
 							an->self_off = ra[ri].pos;
 							///an->cnt: cnt<<8|span
-							an->cnt = sn; if(an->cnt > ((uint32_t)(0xffffffu))) an->cnt = 0xffffffu;
-							an->cnt <<= 8; an->cnt |= ((ra[ri].span <= ((uint32_t)(0xffu)))?ra[ri].span:((uint32_t)(0xffu)));
+							an->cnt = pack_weighted_anchor_occ_span(sn, ra[ri].span, max_cnt, min_cnt);
 							an->srt = (((uint64_t)(an->self_off))<<32)|((uint64_t)(an->other_off));
 						} else {
 							ab->n_a++;
@@ -1240,8 +1263,7 @@ uint64_t lchain_qgen_mcopy_fast_re0(ha_abuf_t *ab, ha_pt_t *ha_idx, ha_mz1_t *ra
 							an->other_off = qa[qi].pos;
 							an->self_off = ra[ri].pos;
 							///an->cnt: cnt<<8|span
-							an->cnt = sn; if(an->cnt > ((uint32_t)(0xffffffu))) an->cnt = 0xffffffu;
-							an->cnt <<= 8; an->cnt |= ((ra[ri].span <= ((uint32_t)(0xffu)))?ra[ri].span:((uint32_t)(0xffu)));
+								an->cnt = pack_weighted_anchor_occ_span(sn, ra[ri].span, max_cnt, min_cnt);
 							an->srt = (((uint64_t)(an->self_off))<<32)|((uint64_t)(an->other_off));
 						}
 					}
@@ -1266,16 +1288,7 @@ uint64_t lchain_qgen_mcopy_fast_re0(ha_abuf_t *ab, ha_pt_t *ha_idx, ha_mz1_t *ra
 		p->offset = ab->a[i].other_off;
 		p->self_offset = ab->a[i].self_off;
 
-		if(((ab->a[i].cnt>>8) < max_cnt) && ((ab->a[i].cnt>>8) > min_cnt)){
-			p->cnt = 1;
-		} else if((ab->a[i].cnt>>8) <= min_cnt) {
-			p->cnt = 2;
-		} else{
-			p->cnt = 1 + (((ab->a[i].cnt>>8) + (max_cnt<<1) - 1)/(max_cnt<<1));
-			p->cnt = pow(p->cnt, 1.1);
-		}
-		if(p->cnt > ((uint32_t)(0xffffffu))) p->cnt = 0xffffffu;
-		p->cnt <<= 8; p->cnt |= (((uint32_t)(0xffu))&(ab->a[i].cnt));
+		p->cnt = ab->a[i].cnt;
 	}
 	// cl->length = ab->n_a;
 	return ab->n_a;
@@ -1533,16 +1546,7 @@ uint32_t *low_occ, ha_mzl_t *in, uint64_t in_n, ha_mzl_t *idx, int64_t idx_n, ui
                     s->offset = tl-s->offset;
                 }
                 s->self_offset = ab->a[i].self_off;
-                if(((ab->a[i].cnt>>8) < max_cnt) && ((ab->a[i].cnt>>8) > min_cnt)){
-                    s->cnt = 1;
-                } else if((ab->a[i].cnt>>8) <= min_cnt) {
-                    s->cnt = 2;
-                } else{
-                    s->cnt = 1 + (((ab->a[i].cnt>>8) + (max_cnt<<1) - 1)/(max_cnt<<1));
-                    s->cnt = pow(s->cnt, 1.1);
-                }
-                if(s->cnt > ((uint32_t)(0xffffffu))) s->cnt = 0xffffffu;
-                s->cnt <<= 8; s->cnt |= (((uint32_t)(0xffu))&(ab->a[i].cnt));
+                s->cnt = weight_packed_anchor_cnt(ab->a[i].cnt, max_cnt, min_cnt);
             }
             l = k;
         }
@@ -3126,6 +3130,7 @@ void h_ec_lchain_re_gen(ha_abuf_t *ab, uint32_t rid, char* rs, uint64_t rl, uint
 	for (i = 0, k = 0; i < ab->mz.n; ++i) {
         ///z is one of the minimizer
         z = &ab->mz.a[i]; s = &ab->seed[i];
+		uint32_t packed_cnt = pack_weighted_anchor_occ_span(s->n, z->span, max_cnt, min_cnt);
 
 		// uint64_t rpos, rspan;
 		// if(!recalu_minimizer0(rs + (z->pos+1-z->span), z->span, !(asm_opt.flag & HA_F_NO_HPC), mz_k, z->x, &tq, &rpos, &rspan)) {
@@ -3147,8 +3152,7 @@ void h_ec_lchain_re_gen(ha_abuf_t *ab, uint32_t rid, char* rs, uint64_t rl, uint
 			an->self_off = i;
 			
             ///an->cnt: cnt<<8|span
-            an->cnt = s->n; if(an->cnt > ((uint32_t)(0xffffffu))) an->cnt = 0xffffffu;
-            an->cnt <<= 8; an->cnt |= ((z->span <= ((uint32_t)(0xffu)))?z->span:((uint32_t)(0xffu)));
+            an->cnt = packed_cnt;
 
             // an->srt = (uint64_t)y->rid<<33 | (uint64_t)rev<<32 | an->self_off;
 			an->srt = (uint64_t)y->rid<<33 | (uint64_t)rev<<32 | y->pos;
@@ -3156,7 +3160,7 @@ void h_ec_lchain_re_gen(ha_abuf_t *ab, uint32_t rid, char* rs, uint64_t rl, uint
     }
 
 	// copy over to _cl_
-    if (ab->m_a >= (uint64_t)cl->size) {
+    if (ab->m_a > (uint64_t)cl->size) {
         cl->size = ab->m_a;
         REALLOC(cl->list, cl->size);
     }
@@ -3206,16 +3210,7 @@ void h_ec_lchain_re_gen(ha_abuf_t *ab, uint32_t rid, char* rs, uint64_t rl, uint
                 	p->strand = trev;
                     p->offset = ab->a[i].other_off;
                 	p->self_offset = ab->a[i].self_off;
-					if(((ab->a[i].cnt>>8) < max_cnt) && ((ab->a[i].cnt>>8) > min_cnt)){
-						p->cnt = 1;
-					} else if((ab->a[i].cnt>>8) <= min_cnt) {
-						p->cnt = 2;
-					} else{
-						p->cnt = 1 + (((ab->a[i].cnt>>8) + (max_cnt<<1) - 1)/(max_cnt<<1));
-						p->cnt = pow(p->cnt, 1.1);
-					}
-					if(p->cnt > ((uint32_t)(0xffffffu))) p->cnt = 0xffffffu;
-					p->cnt <<= 8; p->cnt |= (((uint32_t)(0xffu))&(ab->a[i].cnt));
+					p->cnt = ab->a[i].cnt;
 				}
 
 				// if(rid == 3196 && tid == 3199) fprintf(stderr, "[M::%s]\ttid::%lu\ttrev::%lu\told::%lu\tnew::%lu\n", __func__, tid, trev, k - l, m);
@@ -3285,6 +3280,7 @@ void h_ec_lchain_re_gen3(ha_abuf_t *ab, uint32_t rid, char* rs, uint64_t rl, uin
 	for (i = 0, k = 0; i < ab->mz.n; ++i) {
         ///z is one of the minimizer
         z = &ab->mz.a[i]; s = &ab->seed[i];
+		uint32_t packed_cnt = pack_weighted_anchor_occ_span(s->n, z->span, max_cnt, min_cnt);
 
 		// uint64_t rpos, rspan;
 		// if(!recalu_minimizer0(rs + (z->pos+1-z->span), z->span, !(asm_opt.flag & HA_F_NO_HPC), mz_k, z->x, &tq, &rpos, &rspan)) {
@@ -3306,8 +3302,7 @@ void h_ec_lchain_re_gen3(ha_abuf_t *ab, uint32_t rid, char* rs, uint64_t rl, uin
 			an->self_off = i;
 			
             ///an->cnt: cnt<<8|span
-            an->cnt = s->n; if(an->cnt > ((uint32_t)(0xffffffu))) an->cnt = 0xffffffu;
-            an->cnt <<= 8; an->cnt |= ((z->span <= ((uint32_t)(0xffu)))?z->span:((uint32_t)(0xffu)));
+            an->cnt = packed_cnt;
 
             // an->srt = (uint64_t)y->rid<<33 | (uint64_t)rev<<32 | an->self_off;
 			an->srt = (uint64_t)y->rid<<33 | (uint64_t)rev<<32 | y->pos;
@@ -3315,7 +3310,7 @@ void h_ec_lchain_re_gen3(ha_abuf_t *ab, uint32_t rid, char* rs, uint64_t rl, uin
     }
 
 	// copy over to _cl_
-    if (ab->m_a >= (uint64_t)cl->size) {
+    if (ab->m_a > (uint64_t)cl->size) {
         cl->size = ab->m_a;
         REALLOC(cl->list, cl->size);
     }
@@ -3378,16 +3373,7 @@ void h_ec_lchain_re_gen3(ha_abuf_t *ab, uint32_t rid, char* rs, uint64_t rl, uin
 						p->strand = trev;
 						p->offset = ab->a[i].other_off;
 						p->self_offset = ab->a[i].self_off;
-						if(((ab->a[i].cnt>>8) < max_cnt) && ((ab->a[i].cnt>>8) > min_cnt)){
-							p->cnt = 1;
-						} else if((ab->a[i].cnt>>8) <= min_cnt) {
-							p->cnt = 2;
-						} else{
-							p->cnt = 1 + (((ab->a[i].cnt>>8) + (max_cnt<<1) - 1)/(max_cnt<<1));
-							p->cnt = pow(p->cnt, 1.1);
-						}
-						if(p->cnt > ((uint32_t)(0xffffffu))) p->cnt = 0xffffffu;
-						p->cnt <<= 8; p->cnt |= (((uint32_t)(0xffu))&(ab->a[i].cnt));
+						p->cnt = ab->a[i].cnt;
 					}
 
 					if(m > 0) {
@@ -3447,6 +3433,7 @@ void h_ec_lchain_re_gen_srt(ha_abuf_t *ab, ha_pt_t *ha_idx, overlap_region_alloc
 	for (i = 0, k = 0; i < ab->mz.n; ++i) {
         ///z is one of the minimizer
         z = &ab->mz.a[i]; s = &ab->seed[i];
+		uint32_t packed_cnt = pack_anchor_occ_span(s->n, z->span);
 
         for (j = 0; j < s->n; ++j) {
             const ha_idxpos_t *y = &s->a[j];
@@ -3456,14 +3443,13 @@ void h_ec_lchain_re_gen_srt(ha_abuf_t *ab, ha_pt_t *ha_idx, overlap_region_alloc
 			an->other_off = y->span;
 			an->self_off = i;
             ///an->cnt: cnt<<8|span
-            an->cnt = s->n; if(an->cnt > ((uint32_t)(0xffffffu))) an->cnt = 0xffffffu;
-            an->cnt <<= 8; an->cnt |= ((z->span <= ((uint32_t)(0xffu)))?z->span:((uint32_t)(0xffu)));
+            an->cnt = packed_cnt;
 			an->srt = (uint64_t)y->rid<<33 | (uint64_t)rev<<32 | y->pos;
         }
     }
 
 	// copy over to _cl_
-    if (ab->m_a >= (uint64_t)cl->size) {
+    if (ab->m_a > (uint64_t)cl->size) {
         cl->size = ab->m_a;
         REALLOC(cl->list, cl->size);
     }
@@ -3527,16 +3513,7 @@ uint64_t h_ec_lchain_re_chn(ha_abuf_t *ab, uint64_t si, uint64_t ei, uint32_t ri
 		p->strand = trev;
 		p->offset = ab->a[i].other_off;
 		p->self_offset = ab->a[i].self_off;
-		if(((ab->a[i].cnt>>8) < max_cnt) && ((ab->a[i].cnt>>8) > min_cnt)){
-			p->cnt = 1;
-		} else if((ab->a[i].cnt>>8) <= min_cnt) {
-			p->cnt = 2;
-		} else{
-			p->cnt = 1 + (((ab->a[i].cnt>>8) + (max_cnt<<1) - 1)/(max_cnt<<1));
-			p->cnt = pow(p->cnt, 1.1);
-		}
-		if(p->cnt > ((uint32_t)(0xffffffu))) p->cnt = 0xffffffu;
-		p->cnt <<= 8; p->cnt |= (((uint32_t)(0xffu))&(ab->a[i].cnt));
+			p->cnt = weight_packed_anchor_cnt(ab->a[i].cnt, max_cnt, min_cnt);
 	}
 
 	// if(rid == 3196 && tid == 3199) fprintf(stderr, "[M::%s]\ttid::%lu\ttrev::%lu\told::%lu\tnew::%lu\n", __func__, tid, trev, k - l, m);

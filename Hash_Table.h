@@ -188,6 +188,33 @@ static inline long long y_start_offset(long long x_start, Fake_Cigar* o)
     return get_fake_gap_shift(o, i - 1);
 }
 
+static inline long long y_start_offset_cursor(long long x_start, Fake_Cigar* o, long long *cursor)
+{
+    long long i, n = (long long)o->length;
+
+    if(x_start == get_fake_gap_pos(o, n - 1))
+    {
+        (*cursor) = n;
+        return get_fake_gap_shift(o, n - 1);
+    }
+
+    i = (*cursor);
+    if(i < 0) i = 0;
+    if(i > n) i = n;
+
+    while (i < n && x_start >= get_fake_gap_pos(o, i)) ++i;
+    while (i > 0 && x_start < get_fake_gap_pos(o, i - 1)) --i;
+    (*cursor) = i;
+
+    if(i == 0 || i == n)
+    {
+        fprintf(stderr, "ERROR at %s:%d\n", __FILE__, __LINE__);
+        exit(0);
+    }
+
+    return get_fake_gap_shift(o, i - 1);
+}
+
 void resize_Chain_Data(Chain_Data* x, long long size, void *km);
 void init_window_list_alloc(window_list_alloc* x);
 void clear_window_list_alloc(window_list_alloc* x);
